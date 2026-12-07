@@ -1,0 +1,751 @@
+/* UPRR App Store — storefront SPA, vanilla JS, apps.apple.com design system */
+
+const $ = (s, el=document) => el.querySelector(s);
+const $$ = (s, el=document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let ME = null;          // {ok,email,name,github,admin,myApps,pendingReview}
+let editingSlug = null; // slug being edited (null → publishing new)
+let draftShots = [];    // screenshot order for the edit form
+let pendingIcon = null; // File picked in the form
+
+const $view = () => $("#view");
+const viewTitle = t => { const e=$("#tbTitle"); if(e && t!==e.textContent) e.textContent=t; };
+
+// ---------------- api helpers
+// Split deployment: static frontend on GitHub Pages + API backend elsewhere (Fly.io).
+// window.__API__ is injected by index.html; empty => same-origin (local dev / single host).
+const API_BASE = String(window.__API__ || "").replace(/\/+$/, "");
+function absUrl(u){ return (!u || /^(https?:|data:|blob:)/i.test(String(u))) ? u : API_BASE + u; }
+
+async function api(path, opts={}) {
+  const headers = Object.assign({}, opts.headers||{});
+  let body;
+  if (opts.form) {
+    body = opts.form;                       // FormData — browser sets multipart boundary
+  } else if (!["GET","DELETE"].includes(opts.method || "GET")) {
+    body = JSON.stringify(opts.json ?? {});
+    headers["Content-Type"] = "application/json";
+  }
+  const res = await fetch(API_BASE + path, Object.assign({}, opts, {headers, body}));
+  let data; try { data = await res.json(); } catch { data = {}; }
+  if (!res.ok) throw new Error(data.detail || `${res.status} ${res.statusText}`);
+  return data;
+}
+
+function toast(msg, ms=3800) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.remove("hidden", "err");
+  if (String(msg).startsWith("!")) t.classList.add("err");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.add("hidden"), ms);
+}
+
+// ---------------- auth state + shell
+const PF = {android:"Android", ios:"iOS", both:"Cross-platform"};
+const GRAD = ["#4a5b8c","#3d6e5a","#7a4a8c","#8c5a4a","#2f6f8c","#5a4f9c","#7c3f5e","#3f7a44"];
+function tint(seed, i=0){ const s=String(seed||""); let h=i; for(const c of s) h=(h*13+c.charCodeAt(0))%997; return GRAD[h % GRAD.length]; }
+
+async function loadMe() {
+  try { ME = await api("/api/me"); if (!ME.ok) ME = null; } catch { ME = null; }
+  renderShell();
+}
+
+const ICONS = {
+  spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 3l1.9 5.6L20 10.5l-5.4 2L13 18h-2l-1.6-5.5L4 10.5l6.1-1.9z"/><path d="M18 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 13v6h14"/><rect x="6" y="10" width="3.4" height="9" rx="1" fill="currentColor" stroke="none" opacity=".85"/><rect x="12" y="5" width="3.4" height="14" rx="1" fill="currentColor" stroke="none" opacity=".65"/></svg>',
+  cat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 7h5M8 10.5h8M8 14h8M8 17.5h5"/></svg>',
+  user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8.2" r="3.6"/><path d="M5 19.6c1.3-3.2 4-4.8 7-4.8s5.7 1.6 7 4.8"/></svg>',
+  audit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4h5a2 2 0 0 1 2 2v13l-3.5-2.5H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></svg>',
+};
+
+function renderShell() {
+  const sb = $("#sideBar"); if (!sb) return;
+  const h = location.hash || "#/";
+  const on = p => (h===p ? " class=\"on\"" : "");
+  const navItem = (href, label, ic) =>
+    `<a href="${href}"${on(href)}>${ICONS[ic]}<span class="lbl">${label}</span></a>`;
+  sb.innerHTML = `
+    <div class="brand"><span class="brand-mark">A</span><span class="brand-name">App Store</span></div>
+    ${ME?.ok ? `
+      <a class="side-user" href="#" id="suLink">
+        <span class="avatar">${esc((ME.name||ME.email||"?")[0].toUpperCase())}</span>
+        <span style="min-width:0"><span class="su-name">${esc(ME.name||ME.email)}</span><br class="hide-m"><span class="su-sub">${ME.admin?"Instructor · admin":""}${(ME.pendingReview||[]).length?`${ME.admin?" · ":""}${(ME.pendingReview||[]).length} flagged`:""}</span></span>
+      </a>` : ""}
+    <div class="search-box">${'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.2"/><path d="M15.6 15.6L20 20"/></svg>'}
+      <input id="sideSearch" type="text" placeholder="App Store"/>
+    </div>
+    <nav class="side-nav">
+      ${navItem("#/", "Today", "spark")}
+      ${navItem("#/all", "Charts", "chart")}
+      ${navItem("#/cats", "Categories", "cat")}
+    </nav>
+    ${ME?.ok ? `
+      <div class="side-nav">
+        ${navItem("#/my", "My Apps", "user")}
+        ${ME.admin?navItem("#/audit","Admin","audit"):""}
+      </div>` : ""}`;
+
+  const su = sb.querySelector("#suLink");
+  if (su) su.onclick = e => { e.preventDefault(); openProfile(); };
+
+  // top-right controls
+  $("#tbRight").innerHTML = ME?.ok
+    ? `<button class="get-button gray" onclick="logout()">Sign out</button>` : "";
+}
+
+async function logout() { try { await api("/api/logout", {method:"POST"}); } catch {} ME=null; renderShell(); location.hash = "#/"; router(); }
+
+function openAuth(tab) { $("#authOverlay").classList.add("on"); setAuthTab(tab||"login"); authMsg(""); }
+function closeAuth() { $("#authOverlay").classList.remove("on"); }
+function setAuthTab(t) {
+  const login = t === "login";
+  $("#tabLogin").classList.toggle("on", login);
+  $("#tabRegister").classList.toggle("on", !login);
+  $("#loginForm").classList.toggle("hidden", !login);
+  $("#registerForm").classList.toggle("hidden", login);
+}
+function authMsg(m, err=true) { const el=$("#authMsg"); if (el){el.textContent=m; el.classList.toggle("hidden",!m); el.classList.toggle("err",!!err);} }
+
+async function doLogin(e) {
+  e.preventDefault();
+  try {
+    await api("/api/login", {method:"POST", json: Object.fromEntries(new FormData(e.target))});
+    closeAuth(); toast(`Welcome back!`); await loadMe(); router();
+  } catch (err) { authMsg(String(err.message||err)); }
+}
+async function doRegister(e) {
+  e.preventDefault();
+  try {
+    const r = await api("/api/register", {method:"POST", json: Object.fromEntries(new FormData(e.target))});
+    closeAuth(); toast(`Account created — welcome ${r.name}!`); await loadMe(); router();
+  } catch (err) { authMsg(String(err.message||err)); }
+}
+
+// ---------------- profile modal (display name + GitHub handle)
+function openProfile() {
+  if (!ME?.ok) return openAuth("login");
+  $("#pfName").value = ME.name || "";
+  $("#pfGh").value = ME.github || "";
+  $("#profileModal .pf-email").textContent = `Signed in as ${ME.email}`;
+  $("#profileModal").classList.add("on");
+}
+function closeProfile() { $("#profileModal")?.classList.remove("on"); }
+
+async function saveProfile(e) {
+  e.preventDefault();
+  const form = e.target; const btn = form.querySelector('button[type=submit]'); btn.disabled = true;
+  try {
+    await api("/api/me", {method:"POST", json:{name:$("#pfName").value, github:$("#pfGh").value}});
+    ME.github = ($("#pfGh").value||"").replace(/^@/,"").toLowerCase();
+    closeProfile(); toast("Saved."); renderShell();
+  } catch (err) { toast("!"+(err.message||err),6000); }
+  finally { btn.disabled = false; }
+}
+
+// ---------------- routing
+const routes = [
+  [/^#\/?$/, viewStore],
+  [/^#\/all$/, () => viewAll()],
+  [/^#\/cats$/, () => viewCats()],
+  [/^#\/app\/([\w.-]+)$/, m => viewApp(decodeURIComponent(m[1]))],
+  [/^#\/publish$/, () => guard(viewPublish)],
+  [/^#\/edit\/([\w.-]+)/, m => guard(() => viewEdit(decodeURIComponent(m[1])))],
+  [/^#\/my$/, () => guard(viewMy)],
+  [/^#\/audit$/, () => guard(viewAdmin)],
+];
+function router() {
+  const h = location.hash || "#/";
+  for (const [re, fn] of routes) { const m = h.match(re); if (m) return void fn(m); }
+  $view().innerHTML = `<div class="center-empty"><h2>404 — that page doesn't exist.</h2><a class="get-button gray" href="#/">Back to the store</a></div>`;
+  viewTitle("App Store");
+}
+function guard(fn) { if (ME?.ok) return fn(); openAuth("login"); setTimeout(()=>toast("!Sign in first"), 50); }
+
+// ---------------- shared pieces
+const AVATARS = ["#c9d8ff,#a4bff7","#ffe3c9,#f6b26a","#d4f0d4,#8fd08f","#e8dcff,#bfa9f5","#ffd6de,#f59aab"];
+function avatar(name, size=36){ const s=(name||"?"); let h=0; for(const c of s)h=(h*13+c.charCodeAt(0))%997; const g=AVATARS[h % AVATARS.length].split(","); return `<span style="width:${size}px;height:${size}px;border-radius:50%;background:linear-gradient(160deg,${g[0]},${g[1]});display:inline-grid;place-items:center;font-weight:650;color:#2c3a5e;font-size:${Math.round(size*0.4)}px">${esc(s[0]?.toUpperCase()||"?")}</span>`; }
+
+function iconHtml(app, size=84) {
+  const n = String(size);
+  const s = /^[\d.]+$/.test(n) ? `width:${n}px;height:${n}px` : `width:${n};height:${n}`;
+  return app.icon_path
+    ? `<img class="app-icon" style="${s}" src="${esc(absUrl(app.icon_path))}" alt="">`
+    : `<div class="app-icon ph" style="${s};background:linear-gradient(150deg,${tint(app.slug)},color-mix(in srgb,${tint(app.slug)},#26304d 55%))">${esc((app.name||"?")[0].toUpperCase())}</div>`;
+}
+
+function verChip(a) { return a?.verified === "verified" ? `<span class="badge ok" title="GitHub confirms the publisher owns this repository.">✓ Verified</span>` : ""; }
+
+// ---------------- store (Today feed: editorial card + shelves)
+async function fetchApps(){ try { const r = await api("/api/apps"); return r.apps||[]; } catch(e){ return []; } }
+
+function lkItem(a, i=0) {
+  return `<a class="lk-item" href="#/app/${encodeURIComponent(a.slug)}">
+    <span class="lk-ico">${iconHtml(a, "58px")}</span>
+    <span class="lk-body">
+      <span class="lk-title">${esc(a.name)}</span>
+      <span class="lk-sub">${esc((a.short_desc||"").slice(0,90)||"No description yet.")}</span>
+    </span></a>`;
+}
+
+function shelf(title, itemsHtml, seeHref) {
+  return `<section class="shelf"><h2 class="shelf-title">${title}${seeHref?`<span style="float:right;font-size:13.5px;font-weight:450;color:var(--keyColor);margin-top:7px"><a href="${seeHref}">See All</a></span>`:""}</h2>
+    <div class="sh-list">${itemsHtml}</div></section>`;
+}
+
+function seeAllBtn(n, href) {
+  return `<div class="see-all-row"><a class="get-button gray pill" href="${href}">See All${n>0?` (${n})`:""}</a></div>`;
+}
+
+function todayCard(a, i=0) {
+  const img = a.shots?.[0] ? `background-image:url('${esc(absUrl(a.shots[0]))}')` : "";
+  return `<a class="td-card" style="--cardGrad:${tint(a.slug,i)};${img}" href="#/app/${encodeURIComponent(a.slug)}">
+    <span class="td-in">
+      <span class="eyebrow">${PF[a.platform]||esc(a.platform)}</span>
+      <h2>${esc(a.name)}</h2>
+      ${a.flagged?'<span style="color:#ffd06e;font-size:12.5px;margin-top:4px">🚩 Under instructor review</span>':""}
+      <p class="fdesc">${esc((a.short_desc||"").slice(0,90)||"")}</p>
+      <span class="td-by">by ${esc(a.owner_name||"unknown")} · UPRR Mobile Programming</span>
+    </span></a>`;
+}
+
+async function viewStore() {
+  const v = $view();
+  viewTitle("Today");
+  let apps = await fetchApps();
+  if (!apps.length) {
+    v.innerHTML = `<div class="center-empty"><h2>No apps on the shelf yet</h2><p>Be the first — publishing takes about two minutes.</p>${ME?.ok ? `<a class="get-button blue pill" href="#/publish">Publish your app</a>` : `<button class="get-button blue pill" onclick="openAuth('register')">Create an account &amp; publish</button>`}</div>`;
+    return;
+  }
+  const featured = apps.find(a => a.verified && Array.isArray(a.shots) && a.shots.length > 0) || apps[0];
+  const rest = apps.filter(a => a.slug !== featured.slug);
+  const shown = rest.slice(0,5), hidden = Math.max(0, rest.length - shown.length);
+  v.innerHTML = `
+    <div class="td-card-row">${todayCard(featured, 1)}</div>
+    ${rest.length ? shelf(`All Apps · ${rest.length}`, shown.map((a,i)=>lkItem(a,i)).join(""), "#/all") : ""}${hidden > 0 ? seeAllBtn(hidden, "#/all") : ""}`;
+}
+
+async function viewAll() {
+  const v = $view();
+  viewTitle("Charts");
+  let apps = await fetchApps();
+  if (!apps.length) { v.innerHTML = `<div class="center-empty"><h2>Nothing charted yet</h2><p>Once students publish, every app lands here.</p></div>`; return; }
+  const top = [...apps].sort((a,b)=>(b.updated_at||0)-(a.updated_at||0));
+  v.innerHTML = `
+    <section class="shelf"><h2 class="shelf-title">Top Free · All Apps</h2>
+      <div class="all-list">${top.map((a,i)=>`<span class="ranked" data-rank="${i+1}"><b class="rk">${String(i+1).padStart(2,"0")}</b>${lkItem(a,i)}</span>`).join("")}</div>
+    </section>`;
+}
+
+async function viewCats() {
+  const v = $view();
+  viewTitle("Categories");
+  let apps = await fetchApps();
+  if (!apps.length) { v.innerHTML = `<div class="center-empty"><h2>No categories yet</h2><p>Categories appear as soon as apps are published.</p></div>`; return; }
+  const groups = {};
+  for (const a of apps) { const k = PF[a.platform]||"Other"; (groups[k] ||= []).push(a); }
+  v.innerHTML = Object.entries(groups)
+    .map(([k, list], i) => shelf(k + " · " + list.length, list.map((a,j)=>lkItem(a,i*7+j)).join("")))
+    .join("");
+}
+
+// ---------------- download state (OS-aware)
+function clientOS(){
+  const ua = navigator.userAgent || "";
+  if (/android/i.test(ua)) return "android";
+  if (/iphone|ipad|ipod/i.test(ua)) return "ios";   // iPadOS <13 UA-spoofs Mac on Safari, fine here
+  if (navigator.maxTouchPoints > 2 && /Macintosh/.test(ua)) return "ios";   // modern iPad Safari
+  return "desktop";
+}
+function buildOS(d){   // which OS does this build target? 'both'/'other' = no lock-in
+  const os = String((d && d.resolved_for) || "");
+  if (os === "android" || os === "ios") return os;
+  const f = ((d && d.filename) || "").toLowerCase();
+  if (/\.apk(\?|$)/.test(f)) return "android";
+  if (/\.ipa(\?|$)|\.app$/.test(f)) return "ios";
+  return "other";
+}
+function dlBlock(a){
+  const os = clientOS(), d = a.download || {};
+  if (d.found) {
+    const bOS = buildOS(d);
+    if (os !== "desktop" && bOS !== "other" && bOS !== os) {
+      const need = bOS === "android" ? "Android" : "iOS";
+      return `<div class="ph-btns"><button class="get-button gray pill" disabled>Not available on ${os==="ios"?"your Apple device":"this Android"} · ${need} only</button></div>`;
+    }
+    return `<div class="ph-btns">
+      <a class="get-button blue pill" href="${esc(absUrl(d.url))}" target="_blank" rel="noopener nofollow">${dlLabel(a)}</a>
+      <button class="get-button gray pill dl-sub" onclick="refreshDl('${esc(a.slug)}')">↻</button></div>`;
+  }
+  if (Object.keys(d).length) {
+    return `<div class="no-dl"><b>No installable build found yet.</b><p>${esc(d.reason||"This repo has no release with an .apk/.ipa file.")}</p>
+            <button class="get-button gray pill" onclick="refreshDl('${esc(a.slug)}')">Check again</button></div>`;
+  }
+  return `<div class="no-dl"><b>Finding your latest build…</b><p>The download link appears as soon as GitHub has a release with an .apk or .ipa.</p>
+          ${ME?.ok && (ME.admin||ME.myApps.includes(a.slug)) ? `<button class="get-button gray pill" onclick="refreshDl('${esc(a.slug)}')">Check now</button>`:""}</div>`;
+}
+function dlLabel(a){
+  const d = a.download || {};
+  const label = /\.apk(\?|$)/i.test(d.filename||"") ? "APK" : (d.prerelease ? "build (pre-release)" : "download");
+  return `Get ${label}`;   // filename stays out of the button — long asset names break phone widths
+}
+
+async function refreshDl(slug) {
+  toast("Checking GitHub…");
+  try {
+    const a = await api(`/api/apps/${encodeURIComponent(slug)}/refresh`, {method:"POST"});
+    if (a.download?.found) toast(`Found ${a.download.filename}`);
+    else toast(String(a.download?.reason||"Nothing found yet — add an .apk/.ipa release asset to your repo."));
+  } catch (e) { toast("!"+(e.message||e), 6000); }  const m = location.hash.match(/^#\/app\/([\w.-]+)$/);
+  if (m && decodeURIComponent(m[1]) === slug) viewApp(slug); else router();
+}
+
+// ---------------- product page
+function repoShort(u){ try { return new URL(u).hostname.replace(/^www\./,"") + u.split("/").slice(3,-1).join("/"); } catch { return u; } }
+
+async function viewApp(slug) {
+  const v = $view();
+  let a;
+  try { a = await api(`/api/apps/${encodeURIComponent(slug)}`); }
+  catch { v.innerHTML = `<div class="center-empty"><h2>App not found</h2><a class="get-button gray" href="#/">Back to the store</a></div>`; viewTitle("App Store"); return; }
+
+  const canManage = ME?.ok && a.is_owner;
+  const isAdm = !!ME?.admin;
+  viewTitle(a.name);
+  const tintBg = tint(a.slug, 1);
+  v.innerHTML = `
+  <section class="p-hero" style="--heroTint:${tintBg}">
+    <div class="p-hero-in">
+      <div class="ph-row">
+        ${iconHtml(a, "min(194px,30vw)")}
+        <div>
+          <h1>${esc(a.name)}</h1>
+          <p class="ph-dev">${esc(a.owner_name||"unknown")}${a.owner_github?` · @${esc(a.owner_github)}`:""}</p>
+          <p class="ph-meta">UPRR Mobile Programming Class Project</p>
+          ${verChip(a)}
+        </div>
+      </div>
+      <p class="ph-meta" style="margin-top:${a.repo_url? "10px":"18px"};max-width:560px">${esc(a.short_desc)||""}</p>
+      ${dlBlock(a)}
+    </div>
+  </section>
+
+  <div class="ribbon-list">
+    <span class="rib-cell"><span class="k">Platform</span><span class="v" style="font-size:19px">${PF[a.platform]||esc(a.platform)}</span></span>
+    ${a.repo_url ? `<span class="rib-cell"><span class="k">Source Code</span><span class="v" style="font-size:15px"><a class="dl-sub" href="${esc(a.repo_url)}" target="_blank" rel="noopener nofollow">${esc(repoShort(a.repo_url))}</a></span></span>` : ""}
+    <span class="rib-cell"><span class="k">Last Updated</span><span class="v" style="font-size:15px">${a.updated_at? new Date(a.updated_at*1000).toLocaleDateString(): "—"}${a.flagged?'<span style="color:#ff9f0a;font-size:12.5px"> · under review</span>':""}${isAdm && !a.published ? '<span class="dim" style="font-size:12.5px"> · hidden from store</span>' : ""}</span></span>
+    <span class="rib-cell"><span class="k">Developer</span><span class="v" style="font-size:15px">${esc(a.owner_name||"unknown")}</span></span>
+  </div>
+
+  ${a.shots.length ? `<section class="shots-title-row"><h2 style="font-size:22px;font-weight:600;letter-spacing:-.02em">Screenshots</h2></section>
+    <div class="screens-list">${a.shots.map(s=>`<img src="${esc(absUrl(s))}" alt="" loading="lazy">`).join("")}</div>` : ""}
+
+  ${a.long_desc ? `<section class="p-col"><h2 style="font-size:20px;font-weight:650;letter-spacing:-.01em;margin-bottom:14px">About This App</h2><p class="p-desc">${esc(a.long_desc)}</p></section>` : ""}
+
+  <div class="manage-bar">
+    ${canManage ? `<a class="get-button gray pill" href="#/edit/${esc(a.slug)}">✎ Edit listing</a>`:""}
+    ${isAdm && a.flagged ? `<button class="get-button blue pill" onclick='adminAction(${JSON.stringify(slug)}, "approve")'>✓ Approve flagged report</button>` : ""}
+    ${isAdm && a.published ? `<button class="get-button gray pill" title="Soft-remove: gone from the shelf, still here via its link (and the audit page)" onclick='adminAction(${JSON.stringify(slug)}, "unpublish")'>🙈 Hide from store</button>` : ""}
+    ${isAdm && !a.published ? `<button class="get-button blue pill" title="Put it back on the shelf" onclick='adminAction(${JSON.stringify(slug)}, "republish")'>↺ Republish</button>` : ""}
+    ${isAdm ? `<button class="get-button gray pill dangerish" data-purge="${esc(a.slug)}">Hard delete…</button>` : ""}
+    ${ME?.ok && !a.is_owner ? flagBtn(a) : ""}
+  </div>`;
+  v.querySelectorAll("[data-withdraw]").forEach(bindWithdraw);
+}
+
+function flagBtn(a) {
+  const on = !!a.flagged;
+  return `<button class="get-button gray pill" data-flag="${esc(a.slug)}">${on?"🚩 Already flagged":"🏳️ Report a problem with this app"}</button>`;
+}
+
+// event delegation for buttons generated above
+document.addEventListener("click", e => {
+  const fl = e.target.closest("[data-flag]");
+  if (fl && !e._done) {
+    if (!ME?.ok) return openAuth();
+    api(`/api/apps/${encodeURIComponent(fl.dataset.flag)}/flag`, {method:"POST"})
+      .then(()=>toast("Thanks for flagging it — an instructor will review."))
+      .catch(err=>toast("!"+(err.message||err)))
+      .finally(()=>setTimeout(router, 700));
+    return;
+  }
+  const pg = e.target.closest("[data-purge]");
+  if (pg) {
+    const slug = pg.dataset.purge;
+    if (!ME?.admin || !confirm(`Hard-delete "${slug}"? Removes the listing and its files permanently.`)) return;
+    api(`/api/apps/${encodeURIComponent(slug)}?purge=1`, {method:"DELETE"})
+      .then(()=>{toast("Deleted."); setTimeout(router,600);})
+      .catch(err=>toast("!"+(err.message||err)));
+  }
+});
+
+async function adminAction(slug, action) {
+  try { await api(`/api/apps/${encodeURIComponent(slug)}/review`, {method:"POST", json:{action}}); toast("Saved."); setTimeout(router, 600); }
+  catch (e) { toast("!"+(e.message||e)); }
+}
+
+// ---------------- admin: audit trail + users
+function ago(ts) {
+  if (!ts) return "—";
+  const s = Math.max(1, Math.floor(Date.now()/1000 - ts));
+  if (s < 90) return "just now";
+  const units = [["year",365*86400],["month",30*86400],["week",7*86400],["day",86400],["hour",3600],["minute",90]];
+  for (const [name,sec] of units) if (s >= sec) { const n = Math.floor(s/sec); return `${n} ${name}${n>1?"s":""} ago`; }
+  return "just now";
+}
+
+async function viewAdmin() {
+  const v = $view();
+  viewTitle("Admin");
+  let audits=[], users=[];
+  try { audits = (await api("/api/admin/audit?limit=200")).audits || []; } catch {}
+  try { users = (await api("/api/admin/users")).users || []; } catch {}
+  if (!audits.length && !users.length) {
+    v.innerHTML = `<div class="center-empty"><h2>Couldn't load admin data</h2><p>Check the connection and hit refresh.</p></div>`; return;
+  }
+  const skip = new Set(["slug","email","when"]);
+  const notes = o => Object.entries(o).filter(([k,val]) => !skip.has(k) && val != null && val !== false && val !== "")
+      .map(([k,val]) => `${k}: ${typeof val === "object" ? JSON.stringify(val) : val}`).join(" · ");
+  v.innerHTML = `
+    <div class="guttered">
+    <h1 style="font-size:28px;font-weight:700;letter-spacing:-.02em;margin-top:36px;padding-bottom:10px">Accounts</h1>
+    <div class="tbl-wrap" style="margin-top:8px"><table class="tbl"><thead><tr><th>Email</th><th>Name (editable)</th><th>GitHub handle</th><th>Role</th><th></th></tr></thead>
+      <tbody>${users.map(u=>`<tr data-uid="${u.id}">
+        <td style="max-width:240px;overflow:hidden;text-overflow:ellipsis">${esc(u.email)}${u.is_admin?' <span class="dim">· admin</span>':""}</td>
+        <td><input type="text" data-f="name" value="${esc(u.display_name||"")}" style="width:100%;min-width:130px;padding:5px 9px;border:none;background:var(--quinary);border-radius:7px"/></td>
+        <td><input type="text" data-f="github" class="mono" value="${esc(u.github||"")}" style="width:100%;min-width:120px;padding:5px 9px;border:none;background:var(--quinary);border-radius:7px"/></td>
+        <td class="dim">${u.is_admin?"—":"student"}</td></tr>`).join("") || `<tr><td colspan="5" class="dim">No accounts yet.</td></tr>`}
+      </tbody></table></div>
+
+    <section class="sec-card"><h2>Audit log</h2>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Listing</th><th>Details</th></tr></thead>
+      <tbody>${audits.map(a=>`<tr>
+        <td class="mono dim" style="white-space:nowrap">${ago(a.when)}</td>
+        <td style="max-width:230px;overflow:hidden;text-overflow:ellipsis">${esc(a.email||"—")}</td>
+        <td><b>${esc(a.action)}</b></td>
+        <td class="mono" style="font-size:12.5px">${a.slug?esc(a.slug):"—"}</td>
+        <td class="dim" style="font-size:12.5px;max-width:380px">${esc(notes(a))||""}</td></tr>`).join("")
+        || `<tr><td colspan="5" class="dim">Nothing yet — actions will appear here as students sign up and publish.</td></tr>`}
+      </tbody></table></div>
+    </section></div>`;
+
+  v.querySelectorAll("tr[data-uid]").forEach(tr => {
+    const id = tr.dataset.uid;
+    const val = f => tr.querySelector(`[data-f="${f}"]`)?.value ?? "";
+    const rowBtns = document.createElement("td");   // action cell per row
+    rowBtns.innerHTML = `<button class="get-button blue pill" style="padding:5px 13px">Save</button> <button class="get-button gray pill" style="margin-left:6px;padding:5px 13px" data-act="reset" title="Back to defaults">Reset</button>`;
+    tr.appendChild(rowBtns);
+    rowBtns.addEventListener("click", async e => {
+      const act = e.target.dataset?.act || "save"; if (!act) return;
+      try {
+        if (act === "save") await api(`/api/users/${id}`, {method:"POST", json:{name:val("name"), github:val("github")}});
+        else { if (!confirm(`Reset this user's name & handle to defaults?`)) return; await api(`/api/users/${id}`, {method:"POST", json:{reset:true}}); }
+        toast("Saved."); setTimeout(viewAdmin, 500);
+      } catch (er) { toast("!"+(er.message||er), 6000); }
+    });
+  });
+}
+
+function bindWithdraw(b) {
+  b.onclick = async () => {
+    const slug = b.dataset.withdraw;
+    if (!confirm(`Withdraw this listing? It will be hidden from the store (soft delete — an instructor can restore it).`)) return;
+    try { await api(`/api/apps/${encodeURIComponent(slug)}?withdraw=1`, {method:"DELETE"}); toast("Listing withdrawn."); setTimeout(()=>location.hash="#/my", 800); }
+    catch (e2) { toast("!"+(e2.message||e2)); }
+  };
+}
+
+// ---------------- my apps / admin
+async function viewMy() {
+  const v = $view();
+  if (!ME?.ok) return guard(viewMy);
+  viewTitle("My Apps");
+  v.innerHTML = `<div class="loading">Loading your listings…</div>`;
+  const rows = [];
+  for (const slug of ME.myApps||[]) {
+    try { rows.push(await api(`/api/apps/${encodeURIComponent(slug)}`)); } catch {}
+  }
+  const flagged = ME.admin ? (ME.pendingReview||[]).filter(p => !(ME.myApps||[]).includes(p.slug)) : [];
+  v.innerHTML = `
+   <div class="guttered">
+     <h1 style="font-size:28px;font-weight:700;letter-spacing:-.02em;margin-top:36px;padding-bottom:4px">My Apps</h1>
+     ${rows.length ? rows.map((a,i)=>`<a class="lk-item" style="max-width:560px;border-top:1px solid var(--quaternary)" href="#/app/${esc(a.slug)}">
+       ${iconHtml(a,72)}
+       <span class="lk-body"><span class="lk-title">${esc(a.name)}</span>
+         <span class="lk-sub" style="-webkit-line-clamp:1">${a.flagged?"⚠ under review · ":""}Updated ${new Date((a.updated_at||0)*1000).toLocaleDateString()}${a.verified==="verified"?" · ✓ verified":""}</span></span>
+       <button class="get-button gray pill" style="align-self:center" onclick="event.preventDefault();location.hash='#/edit/${esc(a.slug)}'">Edit</button>
+     </a>`).join("")
+     : `<div class="center-empty"><h2>You haven't published anything yet</h2><p>Your first listing is one step away.</p><a class="get-button blue pill" href="#/publish">Publish your app →</a></div>`}
+
+     ${ME.admin ? `
+      <section style="margin-top:40px"><h2 style="font-size:19px;font-weight:650;margin-bottom:14px">Flagged for review${flagged.length?"":" (none right now)"}</h2>
+        ${flagged.map(p=>`<p><a href="#/app/${esc(p.slug)}">${esc(p.name)}</a> <span class="dim" style="font-size:12.5px">🚩 flagged</span></p>`).join("")}
+      </section>` : ""}
+   </div>`;
+  v.querySelectorAll("[data-withdraw]").forEach(bindWithdraw);
+}
+
+// ---------------- publish / edit form
+async function viewPublish() { editingSlug=null; pendingIcon=null; draftShots=[]; renderForm(null, []); }
+
+async function viewEdit(slug) {
+  let a;
+  try { a = await api(`/api/apps/${encodeURIComponent(slug)}`); }
+  catch { toast("!Listing not found."); location.hash="#/my"; return; }
+  if (!a.is_owner && !ME?.admin) { toast("!Only the owner can edit this listing."); setTimeout(()=>location.hash=`#/app/${slug}`,900); return; }
+  pendingIcon=null; draftShots=[...(a.shots||[])];
+  renderForm(a, draftShots);
+}
+
+function pfOptions(sel) {
+  const o = p => `<option value="${p}" ${sel===p?"selected":""}>${PF[p]}</option>`;
+  return `${o("android")}${o("ios")}${o("both")}`;
+}
+
+function renderForm(app, shots) {
+  editingSlug = app?.slug || null;
+  const isEdit = !!app;
+  viewTitle(isEdit ? "Edit Listing" : "Publish");
+  const v = $view();
+  const val = n => esc(app ? (app[n] ?? "") : "");
+  v.innerHTML = `
+   <div class="form-card">
+     <h1 style="font-size:28px;font-weight:700;letter-spacing:-.02em">${isEdit?"Edit listing":"Publish a new app"}</h1>
+     <p class="dim" style="margin-top:6px">Everything students see on your shelf.</p>
+
+     <div class="pub-grid">
+       <div id="iconPane" style="min-width:120px;max-width:170px;display:flex;flex-direction:column;gap:10px"></div>
+       <form id="appForm" novalidate style="flex:1;min-width:0">
+
+         <label>App name *<input name="name" required maxlength="80" value="${val("name")}" placeholder="e.g. Planificador de Estudio">
+           ${isEdit ? "" : '<span class="dim sub-2">Shown big on your app page.</span>'}</label>
+         ${isEdit ? "" : `<label>App ID (your store page) *
+            <input id="slugInp" name="slug" required pattern="[a-z0-9][a-z0-9_-]{2,39}" value="${esc(defaultSlug(app?.name||""))}">
+            <span class="dim sub-2">letters, numbers and dashes — becomes the page #/app/&lt;id&gt;</span></label>`}
+
+         <label>Platform *<select name="platform">${pfOptions(app?.platform||"android")}</select></label>
+
+         <label>Short description * (shown on the shelf)
+           <input name="short_desc" required maxlength="200" value="${val("short_desc")}" placeholder="One good sentence about your app."><span class="dim sub-2">≤ 200 characters</span></label>
+
+         <label>Description<textarea name="long_desc" rows="7" maxlength="5000" placeholder="What does it do? Why is it cool? What did you learn building it?">${val("long_desc")}</textarea></label>
+
+         <label>GitHub repository *
+           <input name="repo_url" value="${val("repo_url")}" placeholder="https://github.com/you/your-app">
+           <span class="dim sub-2">The download button automatically points at the newest .apk/.ipa in this repo's GitHub releases — and we check it really is yours.</span></label>
+
+         ${isEdit ? `<div id="ownStatus" class="ownbox dim"></div>` : ""}
+         ${isEdit ? "" : `<p class="dim sub-2">Screenshots come next: publish first, then add up to 8 marketing shots from your listing's edit page.</p>`}
+       </form>
+     </div>
+
+     ${isEdit ? `
+      <section style="margin-top:40px"><h2 style="font-size:19px;font-weight:650;margin-bottom:10px">Screenshots</h2>
+        <p class="dim" style="margin-bottom:8px">Up to 8. First one is the cover shot on your detail page.</p>
+        <div id="shotList" class="shots-admin-grid"></div>
+        <label class="filelab"><input type="file" name="shotf" accept="image/png,image/jpeg,image/webp" hidden onchange="uploadShot(this)"><span>+ Add screenshot</span></label>
+      </section>
+
+      <div class="pub-actions row spread" style="margin-top:28px;max-width:640px">
+        <a class="get-button gray pill" href="#/app/${esc(app.slug)}">Cancel</a><span>
+          ${ME.admin && app.published ? `<button type="button" class="get-button gray pill" onclick='adminAction(${JSON.stringify(app.slug)}, "unpublish")'>Unpublish</button>` : ""}
+        </span>
+        <span>
+          <button type="button" class="get-button gray pill dangerish" data-withdraw="${esc(app.slug)}">Withdraw (hide)</button>
+          <button class="get-button blue pill" onclick="saveEdit()">Save changes</button>
+        </span>
+      </div>` : `
+      <div class="pub-actions row spread" style="margin-top:28px;max-width:640px">
+        <a class="get-button gray pill" href="#/">Cancel</a>
+        <span><button class="get-button blue pill" onclick="createApp()">Publish my app →</button></span>
+      </div>`}`;
+  // icon pane (its own mini form-ish area so it can sit left of fields)
+  const pane = v.querySelector("#iconPane");
+  pane.innerHTML = `
+    <div id="iconPrev" class="icon-prev"></div>
+    <label class="filelab"><input type="file" accept="image/png,image/jpeg,image/webp" hidden onchange="pickIcon(this)">Choose icon…</label>`;
+
+  renderShots();
+  setIconPreview(app?.icon_path||"", app ? "" : defaultLetter());
+  const slugInp = v.querySelector("#slugInp");
+  const nameInp = v.querySelector('[name=name]');
+  if (slugInp && nameInp) {
+    let touched = false;
+    slugInp.addEventListener("input", ()=>{touched=true;});
+    nameInp.addEventListener("input", ()=>{ if(!touched) slugInp.value = defaultSlug(nameInp.value); });
+  }
+
+  // ownership strip (edit view): does the repo really belong to this publisher?
+  const ownBox = v.querySelector("#ownStatus");
+  if (app && app.repo_url && ownBox) renderOwnStatus(ownBox, app);
+}
+
+function renderOwnStatus(box, app) {
+  if (app.verified === "verified") {
+    box.className = "ownbox ok";
+    box.innerHTML = `✓ <b>Verified:</b> GitHub confirms ${esc(app.repo_url)} belongs to the publisher${app.owner_github?` (<span class="mono">@${esc(app.owner_github)}</span>)`:""}.`;
+  } else if (app.repo_owner_is) {
+    box.className = "ownbox warn";
+    box.innerHTML = `⚠ GitHub says this repo belongs to <b>@${esc(app.repo_owner_is.replace(/^@/,""))}</b>${app.owner_github?`, not your handle (@${esc(app.owner_github)})`:""} — the store shows it as unverified.`;
+  } else if (app.verified === "none") {
+    box.className = "ownbox warn";
+    box.innerHTML = `This repository isn't public on GitHub, so nobody can verify it yet.`;
+  } else {
+    box.className = "ownbox dim";
+    box.innerHTML = `<span class="mono">↻</span> <button type="button" class="filelab" onclick="recheckOwn(this,'${esc(app.slug)}')">Verify with GitHub…</button>&nbsp;<span id="ownMsg"></span>`;
+  }
+}
+
+async function recheckOwn(btn, slug) {
+  const box = btn.closest(".ownbox"); const msgEl = box?.querySelector("#ownMsg");
+  if (msgEl) msgEl.textContent = "checking…";
+  try {
+    const a = await api(`/api/apps/${encodeURIComponent(slug)}/refresh`, {method:"POST"});
+    renderOwnStatus(box, {...(a||{}), owner_github: ME?.github || ""});
+  } catch (e) { if (msgEl) msgEl.textContent = String(e.message||e); }
+}
+
+const OK_IMG = /\.(png|jpe?g|webp)$/i;
+
+function defaultLetter(){ const n=$("#appForm [name=name]")?.value||""; return (n.trim()[0]||"?").toUpperCase(); }
+
+function setIconPreview(src, letter) {
+  const prev = $("#iconPrev"); if (!prev) return;
+  prev.style.width = prev.style.height = "148px";
+  prev.innerHTML = src ? `<img src="${esc(absUrl(src))}">` : (letter ? `<b>${esc(letter)}</b>` : "");
+}
+
+function pickIcon(inp) {
+  const f = inp.files?.[0] || null;
+  const form = $("#appForm");
+  const nameF = form?.querySelector('[name=name]')?.value || "";
+  if (f && !OK_IMG.test(f.name)) { toast("!Icon must be PNG, JPG or WebP."); pendingIcon=null; setIconPreview("", nameF||"?"); return; }
+  pendingIcon = f || null;
+  setIconPreview(pendingIcon ? URL.createObjectURL(pendingIcon) : "", (pendingIcon ? "" : nameF) || "?");
+}
+
+function validRepoUrl(u) {
+  try { const x = new URL(u); return /^https?:$/.test(x.protocol) && /^[a-z0-9.-]*github\.com$/i.test(x.hostname.replace(/^www\./,"")); }
+  catch { return false; }
+}
+
+async function createApp() {
+  const form = $("#appForm"); if (!form) return;
+  const d = Object.fromEntries(new FormData(form));
+  const err = m => toast("!"+m, 6000);
+  if (!(d.name||"").trim()) return err("Give your app a name.");
+  const slug = (d.slug||"").toLowerCase().replace(/\s+/g,"-");
+  if (!/^[a-z0-9][a-z0-9_-]{2,39}$/.test(slug)) return err("App ID: 3–40 chars — lowercase a-z, numbers and dashes.");
+  if (!(d.short_desc||"").trim()) return err("Add a short description — it's what sells the app on the shelf.");
+  const repo = (d.repo_url||"").trim();
+  if (!validRepoUrl(repo)) return err("That doesn't look like a github.com repository link.");
+
+  try {
+    toast("Publishing…");
+    let resp;
+    for (let attempt = 0; ; attempt++) {
+      const s = attempt ? `${slug}-${attempt}` : slug;
+      if (s.length > 40) return toast("!That App ID is too long to auto-shorten — pick a shorter name or ID.",5000);
+      try {
+        resp = await api("/api/apps", {method:"POST", json:{slug:s, name:d.name.trim(), short_desc:(d.short_desc||"").trim(), long_desc:(d.long_desc??""), platform:d.platform||"android", repo_url:repo}});
+        break;
+      } catch (e) {
+        if (attempt >= 4 || !/taken/i.test(String(e.message||e))) throw e; // retry -2, -3… on ID collision
+      }
+    }
+    if (pendingIcon) {
+      const fd = new FormData(); fd.append("file", pendingIcon);
+      try { await api(`/api/apps/${encodeURIComponent(resp.slug)}/icon`, {method:"POST", form:fd}); } catch(e2){ toast("!Icon upload failed — add it from the edit page.",6000); }
+    }
+    const own = resp.ownership || {};
+    if (own.status === "verified") toast("Published ✓ and verified as yours on GitHub!");
+    else if (own.status === "badhandle" && !ME?.github) toast("Published — link your GitHub handle in the profile menu to get the verified badge.", 7000);
+    location.hash = `#/app/${resp.slug}`;
+  } catch (e) { err(String((e.message)||e)); }
+}
+
+async function saveEdit() {
+  const form = $("#appForm"); if (!form || !editingSlug) return;
+  const d = Object.fromEntries(new FormData(form));
+  if (!(d.name||"").trim()) return toast("!App name can't be empty.",5000);
+  const repo = (d.repo_url||"").trim();
+  if (!repo) return toast("!This listing still needs its repository link.",6000);
+  if (!validRepoUrl(repo)) return toast("!That doesn't look like a github.com repository link.",6000);
+  try {
+    await api(`/api/apps/${encodeURIComponent(editingSlug)}`, {method:"POST", json:{
+      name:d.name.trim(), short_desc:(d.short_desc??"").trim(), long_desc:(d.long_desc??""), platform:d.platform||"android", repo_url:repo}});
+    if (pendingIcon) {
+      const fd = new FormData(); fd.append("file", pendingIcon);
+      try { await api(`/api/apps/${encodeURIComponent(editingSlug)}/icon`, {method:"POST", form:fd}); } catch(e2){ toast("!Icon upload failed."); }
+    }
+    pendingIcon = null;
+    toast("Saved."); location.hash = `#/app/${editingSlug}`;
+  } catch (e) { toast("!"+(e.message||e),7000); }
+}
+
+async function uploadShot(inp) {
+  const f = inp.files?.[0]; if (!f || !editingSlug) return;
+  const fd = new FormData(); fd.append("file", f);
+  try {
+    const r = await api(`/api/apps/${encodeURIComponent(editingSlug)}/shots`, {method:"POST", form:fd});
+    draftShots = r.shots||[]; renderShots(); inp.value="";
+  } catch (e2){ toast("!"+(e2.message||e2),6000); inp.value=""; }
+}
+
+async function shotOp(pos, op) {
+  const path = draftShots[pos]; if (!path || !editingSlug) return;
+  try { const r = await api(`/api/apps/${encodeURIComponent(editingSlug)}/shot`, {method:"POST", json:{path, op}}); draftShots=r.shots||[]; renderShots(); }
+  catch (e){ toast("!"+(e.message||e)); }
+}
+
+function renderShots() {
+  const box = $("#shotList"); if (!box) return;
+  if (!draftShots.length) { box.innerHTML=`<p class="dim" style="width:100%">No screenshots yet — captures of your app in action sell it best.</p>`; return; }
+  box.innerHTML = draftShots.map((s,i)=>`<figure class="shot-tile">
+     <img src="${esc(absUrl(s))}" alt="">
+     <figcaption class="shotbtns">
+       <button type="button" ${i===0?"disabled":""} onclick="shotOp(${i},'up')" title="Move left">‹</button>
+       <button type="button" ${i===draftShots.length-1?"disabled":""} onclick="shotOp(${i},'down')" title="Move right">›</button>
+       <button type="button" class="dangerish" title="Remove" onclick="if(confirm('Remove this screenshot?'))shotOp(${i},'remove')">✕</button>
+     </figcaption></figure>`).join("");
+}
+
+// ---------------- boot
+(async function init() {
+  await loadMe();
+  window.addEventListener("hashchange", router);
+  document.addEventListener("click", e => {
+    if (e.target === $("#authOverlay")) closeAuth();
+    const prof = e.target;
+    if (prof === $("#profileModal")) closeProfile();
+  });
+  const sideSearch = () => {
+    const s = $("#sideSearch"); if (!s) return null;
+    if ((location.hash||"#/") !== "#/all") location.hash = "#/all";
+    return s.value.trim().toLowerCase();
+  };
+  window.addEventListener("input", e => {
+    if (e.target?.id === "sideSearch" && (location.hash||"#/") === "#/all") filterShelf(e.target.value.toLowerCase());
+  });
+  renderShots(); // safety: nothing to do before a form exists, keeps shot state consistent
+  router();
+  const q = new URLSearchParams(location.search);
+  if (q.has("signin")) openAuth(q.get("tab") || "login");
+})();
+
+function filterShelf(term) {
+  $$("#view .lk-item").forEach(el => { el.style.display = (!term || el.textContent.toLowerCase().includes(term)) ? "" : "none"; });
+}
+
+// expose to inline onclick handlers
+window.$ = $; window.$$=$$; window.esc=esc; window.api=api; window.toast=toast;
+window.openAuth=openAuth; window.closeAuth=closeAuth; window.setAuthTab=setAuthTab;
+window.goPublish=()=>{ if(ME?.ok) location.hash="#/publish"; else openAuth("register"); };
+window.doLogin=doLogin; window.doRegister=doRegister; window.guard=guard;
+window.logout=logout;
+window.openProfile=openProfile; window.closeProfile=closeProfile; window.saveProfile=saveProfile;
+window.refreshDl=refreshDl; window.adminAction=adminAction; window.flagBtn=flagBtn;
+window.defaultSlug=n=>(n||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,40);
+window.pickIcon=pickIcon; window.createApp=createApp; window.saveEdit=saveEdit;
+window.uploadShot=uploadShot; window.shotOp=shotOp; window.renderShots=renderShots;

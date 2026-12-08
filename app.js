@@ -3,6 +3,11 @@
 const $ = (s, el=document) => el.querySelector(s);
 const $$ = (s, el=document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Shelf blurb clip: cut at a word boundary (or sentence end when close) so text never ends mid-word.
+const clip = (s, n) => { const t = String(s ?? "").trim(); if (t.length <= n) return t;
+  const w = t.slice(0, n); const sent = Math.max(w.lastIndexOf("."), w.lastIndexOf("!"), w.lastIndexOf("?"));
+  if (sent > n * 0.55) return t.slice(0, sent + 1).trim();
+  const sp = w.lastIndexOf(" "); return ((sp > n * 0.6 ? t.slice(0, sp) : w)).replace(/[ ,;:-]+$/, "") + "…"; };
 
 let ME = null;          // {ok,email,name,github,admin,myApps,pendingReview}
 let editingSlug = null; // slug being edited (null → publishing new)
@@ -209,7 +214,7 @@ function lkItem(a, i=0) {
     <span class="lk-ico">${iconHtml(a, "58px")}</span>
     <span class="lk-body">
       <span class="lk-title">${esc(a.name)}</span>
-      <span class="lk-sub">${esc((a.short_desc||"").slice(0,90)||T("No description yet."))}</span>
+      <span class="lk-sub">${esc(clip(a.short_desc,90)||T("No description yet."))}</span>
     </span></a>`;
 }
 
@@ -232,7 +237,7 @@ function todayCard(a, i=0) {
       <span class="eyebrow">${PF[a.platform]||esc(a.platform)}</span>
       <h2>${esc(a.name)}</h2>
       ${a.flagged?`<span style="color:#ffd06e;font-size:12.5px;margin-top:4px">🚩 ${T("Under instructor review")}</span>`:""}
-      <p class="fdesc">${esc((a.short_desc||"").slice(0,90)||"")}</p>
+      <p class="fdesc">${esc(clip(a.short_desc,90)||"")}</p>
       <span class="td-by">by ${esc(a.owner_name||"unknown")} · UPRR Mobile Programming</span>
     </span></a>`;
 }

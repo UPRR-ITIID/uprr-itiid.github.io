@@ -10,7 +10,7 @@ let draftShots = [];    // screenshot order for the edit form
 let pendingIcon = null; // File picked in the form
 
 const $view = () => $("#view");
-const viewTitle = t => { const e=$("#tbTitle"); if(e && t!==e.textContent) e.textContent=t; };
+const viewTitle = t => { const e=$("#tbTitle"); if(e){ t=(window.T?T(t):t); if(t!==e.textContent) e.textContent=t; } };
 
 // ---------------- api helpers
 // Split deployment: static frontend on GitHub Pages + API backend elsewhere (Fly.io).
@@ -58,6 +58,7 @@ const ICONS = {
   cat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 7h5M8 10.5h8M8 14h8M8 17.5h5"/></svg>',
   user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8.2" r="3.6"/><path d="M5 19.6c1.3-3.2 4-4.8 7-4.8s5.7 1.6 7 4.8"/></svg>',
   audit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4h5a2 2 0 0 1 2 2v13l-3.5-2.5H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></svg>',
+  upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5m0 0l-4.2 4.2M12 5l4.2 4.2"/><path d="M4.5 15v3a2.5 2.5 0 0 0 2.5 2.5h10a2.5 2.5 0 0 0 2.5-2.5v-3"/></svg>',
 };
 
 function renderShell() {
@@ -65,13 +66,13 @@ function renderShell() {
   const h = location.hash || "#/";
   const on = p => (h===p ? " class=\"on\"" : "");
   const navItem = (href, label, ic) =>
-    `<a href="${href}"${on(href)}>${ICONS[ic]}<span class="lbl">${label}</span></a>`;
+    `<a href="${href}"${on(href)}>${ICONS[ic]}<span class="lbl">${T(label)}</span></a>`;
   sb.innerHTML = `
     <div class="brand"><span class="brand-mark">A</span><span class="brand-name">App Store</span></div>
     ${ME?.ok ? `
       <a class="side-user" href="#" id="suLink">
         <span class="avatar">${esc((ME.name||ME.email||"?")[0].toUpperCase())}</span>
-        <span style="min-width:0"><span class="su-name">${esc(ME.name||ME.email)}</span><br class="hide-m"><span class="su-sub">${ME.admin?"Instructor · admin":""}${(ME.pendingReview||[]).length?`${ME.admin?" · ":""}${(ME.pendingReview||[]).length} flagged`:""}</span></span>
+        <span style="min-width:0"><span class="su-name">${esc(ME.name||ME.email)}</span><br class="hide-m"><span class="su-sub">${ME.admin?T("Instructor · admin"):""}${(ME.pendingReview||[]).length?`${ME.admin?" · ":""}${(ME.pendingReview||[]).length} ${T("flagged")}`:""}</span></span>
       </a>` : ""}
     <div class="search-box">${'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.2"/><path d="M15.6 15.6L20 20"/></svg>'}
       <input id="sideSearch" type="text" placeholder="App Store"/>
@@ -84,6 +85,7 @@ function renderShell() {
     ${ME?.ok ? `
       <div class="side-nav">
         ${navItem("#/my", "My Apps", "user")}
+        ${navItem("#/submit", "Submit App", "upload")}
         ${ME.admin?navItem("#/audit","Admin","audit"):""}
       </div>` : ""}`;
 
@@ -92,7 +94,7 @@ function renderShell() {
 
   // top-right controls
   $("#tbRight").innerHTML = ME?.ok
-    ? `<button class="get-button gray" onclick="logout()">Sign out</button>` : "";
+    ? `<button class="get-button gray" onclick="logout()">${T("Sign out")}</button>` : "";
 }
 
 async function logout() { try { await api("/api/logout", {method:"POST"}); } catch {} ME=null; renderShell(); location.hash = "#/"; router(); }
@@ -153,15 +155,16 @@ const routes = [
   [/^#\/publish$/, () => guard(viewPublish)],
   [/^#\/edit\/([\w.-]+)/, m => guard(() => viewEdit(decodeURIComponent(m[1])))],
   [/^#\/my$/, () => guard(viewMy)],
+  [/^#\/submit$/, () => guard(viewSubmit)],
   [/^#\/audit$/, () => guard(viewAdmin)],
 ];
 function router() {
   const h = location.hash || "#/";
   for (const [re, fn] of routes) { const m = h.match(re); if (m) return void fn(m); }
-  $view().innerHTML = `<div class="center-empty"><h2>404 — that page doesn't exist.</h2><a class="get-button gray" href="#/">Back to the store</a></div>`;
+  $view().innerHTML = `<div class="center-empty"><h2>${T("404 — that page doesn't exist.")}</h2><a class="get-button gray" href="#/">${T("Back to the store")}</a></div>`;
   viewTitle("App Store");
 }
-function guard(fn) { if (ME?.ok) return fn(); openAuth("login"); setTimeout(()=>toast("!Sign in first"), 50); }
+function guard(fn) { if (ME?.ok) return fn(); openAuth("login"); setTimeout(()=>toast(T("!Sign in first")), 50); }
 
 // ---------------- shared pieces
 const AVATARS = ["#c9d8ff,#a4bff7","#ffe3c9,#f6b26a","#d4f0d4,#8fd08f","#e8dcff,#bfa9f5","#ffd6de,#f59aab"];
@@ -185,17 +188,17 @@ function lkItem(a, i=0) {
     <span class="lk-ico">${iconHtml(a, "58px")}</span>
     <span class="lk-body">
       <span class="lk-title">${esc(a.name)}</span>
-      <span class="lk-sub">${esc((a.short_desc||"").slice(0,90)||"No description yet.")}</span>
+      <span class="lk-sub">${esc((a.short_desc||"").slice(0,90)||T("No description yet."))}</span>
     </span></a>`;
 }
 
 function shelf(title, itemsHtml, seeHref) {
-  return `<section class="shelf"><h2 class="shelf-title">${title}${seeHref?`<span style="float:right;font-size:13.5px;font-weight:450;color:var(--keyColor);margin-top:7px"><a href="${seeHref}">See All</a></span>`:""}</h2>
+  return `<section class="shelf"><h2 class="shelf-title">${title}${seeHref?`<span style="float:right;font-size:13.5px;font-weight:450;color:var(--keyColor);margin-top:7px"><a href="${seeHref}">${T("See All")}</a></span>`:""}</h2>
     <div class="sh-list">${itemsHtml}</div></section>`;
 }
 
 function seeAllBtn(n, href) {
-  return `<div class="see-all-row"><a class="get-button gray pill" href="${href}">See All${n>0?` (${n})`:""}</a></div>`;
+  return `<div class="see-all-row"><a class="get-button gray pill" href="${href}">${T("See All")}${n>0?` (${n})`:""}</a></div>`;
 }
 
 function todayCard(a, i=0) {
@@ -204,7 +207,7 @@ function todayCard(a, i=0) {
     <span class="td-in">
       <span class="eyebrow">${PF[a.platform]||esc(a.platform)}</span>
       <h2>${esc(a.name)}</h2>
-      ${a.flagged?'<span style="color:#ffd06e;font-size:12.5px;margin-top:4px">🚩 Under instructor review</span>':""}
+      ${a.flagged?`<span style="color:#ffd06e;font-size:12.5px;margin-top:4px">🚩 ${T("Under instructor review")}</span>`:""}
       <p class="fdesc">${esc((a.short_desc||"").slice(0,90)||"")}</p>
       <span class="td-by">by ${esc(a.owner_name||"unknown")} · UPRR Mobile Programming</span>
     </span></a>`;
@@ -215,7 +218,7 @@ async function viewStore() {
   viewTitle("Today");
   let apps = await fetchApps();
   if (!apps.length) {
-    v.innerHTML = `<div class="center-empty"><h2>No apps on the shelf yet</h2><p>Be the first — publishing takes about two minutes.</p>${ME?.ok ? `<a class="get-button blue pill" href="#/publish">Publish your app</a>` : `<button class="get-button blue pill" onclick="openAuth('register')">Create an account &amp; publish</button>`}</div>`;
+    v.innerHTML = `<div class="center-empty"><h2>${T("No apps on the shelf yet")}</h2><p>${T("Be the first — publishing takes about two minutes.")}</p>${ME?.ok ? `<a class="get-button blue pill" href="#/publish">${T("Publish your app")}</a>` : `<button class="get-button blue pill" onclick="openAuth('register')">${T("Create an account & publish")}</button>`}</div>`;
     return;
   }
   const featured = apps.find(a => a.verified && Array.isArray(a.shots) && a.shots.length > 0) || apps[0];
@@ -223,17 +226,17 @@ async function viewStore() {
   const shown = rest.slice(0,5), hidden = Math.max(0, rest.length - shown.length);
   v.innerHTML = `
     <div class="td-card-row">${todayCard(featured, 1)}</div>
-    ${rest.length ? shelf(`All Apps · ${rest.length}`, shown.map((a,i)=>lkItem(a,i)).join(""), "#/all") : ""}${hidden > 0 ? seeAllBtn(hidden, "#/all") : ""}`;
+    ${rest.length ? shelf(`${T("All Apps")} · ${rest.length}`, shown.map((a,i)=>lkItem(a,i)).join(""), "#/all") : ""}${hidden > 0 ? seeAllBtn(hidden, "#/all") : ""}`;
 }
 
 async function viewAll() {
   const v = $view();
   viewTitle("Charts");
   let apps = await fetchApps();
-  if (!apps.length) { v.innerHTML = `<div class="center-empty"><h2>Nothing charted yet</h2><p>Once students publish, every app lands here.</p></div>`; return; }
+  if (!apps.length) { v.innerHTML = `<div class="center-empty"><h2>${T("Nothing charted yet")}</h2><p>${T("Once students publish, every app lands here.")}</p></div>`; return; }
   const top = [...apps].sort((a,b)=>(b.updated_at||0)-(a.updated_at||0));
   v.innerHTML = `
-    <section class="shelf"><h2 class="shelf-title">Top Free · All Apps</h2>
+    <section class="shelf"><h2 class="shelf-title">${T("Top Free")} · ${T("All Apps")}</h2>
       <div class="all-list">${top.map((a,i)=>`<span class="ranked" data-rank="${i+1}"><b class="rk">${String(i+1).padStart(2,"0")}</b>${lkItem(a,i)}</span>`).join("")}</div>
     </section>`;
 }
@@ -242,7 +245,7 @@ async function viewCats() {
   const v = $view();
   viewTitle("Categories");
   let apps = await fetchApps();
-  if (!apps.length) { v.innerHTML = `<div class="center-empty"><h2>No categories yet</h2><p>Categories appear as soon as apps are published.</p></div>`; return; }
+  if (!apps.length) { v.innerHTML = `<div class="center-empty"><h2>${T("No categories yet")}</h2><p>${T("Categories appear as soon as apps are published.")}</p></div>`; return; }
   const groups = {};
   for (const a of apps) { const k = PF[a.platform]||"Other"; (groups[k] ||= []).push(a); }
   v.innerHTML = Object.entries(groups)
@@ -272,27 +275,27 @@ function dlBlock(a){
     const bOS = buildOS(d);
     if (os !== "desktop" && bOS !== "other" && bOS !== os) {
       const need = bOS === "android" ? "Android" : "iOS";
-      return `<div class="ph-btns"><button class="get-button gray pill" disabled>Not available on ${os==="ios"?"your Apple device":"this Android"} · ${need} only</button></div>`;
+      return `<div class="ph-btns"><button class="get-button gray pill" disabled>${T("Not available on")} ${os==="ios"?T("your Apple device"):T("this Android")} · ${need} ${T("only")}</button></div>`;
     }
     return `<div class="ph-btns">
       <a class="get-button blue pill" href="${esc(absUrl(d.url))}" target="_blank" rel="noopener nofollow">${dlLabel(a)}</a>
       <button class="get-button gray pill dl-sub" onclick="refreshDl('${esc(a.slug)}')">↻</button></div>`;
   }
   if (Object.keys(d).length) {
-    return `<div class="no-dl"><b>No installable build found yet.</b><p>${esc(d.reason||"This repo has no release with an .apk/.ipa file.")}</p>
-            <button class="get-button gray pill" onclick="refreshDl('${esc(a.slug)}')">Check again</button></div>`;
+    return `<div class="no-dl"><b>${T("No installable build found yet.")}</b><p>${esc(d.reason||"This repo has no release with an .apk/.ipa file.")}</p>
+            <button class="get-button gray pill" onclick="refreshDl('${esc(a.slug)}')">${T("Check again")}</button></div>`;
   }
-  return `<div class="no-dl"><b>Finding your latest build…</b><p>The download link appears as soon as GitHub has a release with an .apk or .ipa.</p>
-          ${ME?.ok && (ME.admin||ME.myApps.includes(a.slug)) ? `<button class="get-button gray pill" onclick="refreshDl('${esc(a.slug)}')">Check now</button>`:""}</div>`;
+  return `<div class="no-dl"><b>${T("Finding your latest build…")}</b><p>${T("The download link appears as soon as GitHub has a release with an .apk or .ipa.")}</p>
+          ${ME?.ok && (ME.admin||ME.myApps.includes(a.slug)) ? `<button class="get-button gray pill" onclick="refreshDl('${esc(a.slug)}')">${T("Check now")}</button>`:""}</div>`;
 }
 function dlLabel(a){
   const d = a.download || {};
-  const label = /\.apk(\?|$)/i.test(d.filename||"") ? "APK" : (d.prerelease ? "build (pre-release)" : "download");
-  return `Get ${label}`;   // filename stays out of the button — long asset names break phone widths
+  const label = /\.apk(\?|$)/i.test(d.filename||"") ? "APK" : (d.prerelease ? T("build (pre-release)") : T("download"));
+  return `${T("Get")} ${label}`;   // filename stays out of the button — long asset names break phone widths
 }
 
 async function refreshDl(slug) {
-  toast("Checking GitHub…");
+  toast(T("Checking GitHub…"));
   try {
     const a = await api(`/api/apps/${encodeURIComponent(slug)}/refresh`, {method:"POST"});
     if (a.download?.found) toast(`Found ${a.download.filename}`);
@@ -308,7 +311,7 @@ async function viewApp(slug) {
   const v = $view();
   let a;
   try { a = await api(`/api/apps/${encodeURIComponent(slug)}`); }
-  catch { v.innerHTML = `<div class="center-empty"><h2>App not found</h2><a class="get-button gray" href="#/">Back to the store</a></div>`; viewTitle("App Store"); return; }
+  catch { v.innerHTML = `<div class="center-empty"><h2>${T("App not found")}</h2><a class="get-button gray" href="#/">${T("Back to the store")}</a></div>`; viewTitle("App Store"); return; }
 
   const canManage = ME?.ok && a.is_owner;
   const isAdm = !!ME?.admin;
@@ -332,23 +335,23 @@ async function viewApp(slug) {
   </section>
 
   <div class="ribbon-list">
-    <span class="rib-cell"><span class="k">Platform</span><span class="v" style="font-size:19px">${PF[a.platform]||esc(a.platform)}</span></span>
-    ${a.repo_url ? `<span class="rib-cell"><span class="k">Source Code</span><span class="v" style="font-size:15px"><a class="dl-sub" href="${esc(a.repo_url)}" target="_blank" rel="noopener nofollow">${esc(repoShort(a.repo_url))}</a></span></span>` : ""}
-    <span class="rib-cell"><span class="k">Last Updated</span><span class="v" style="font-size:15px">${a.updated_at? new Date(a.updated_at*1000).toLocaleDateString(): "—"}${a.flagged?'<span style="color:#ff9f0a;font-size:12.5px"> · under review</span>':""}${isAdm && !a.published ? '<span class="dim" style="font-size:12.5px"> · hidden from store</span>' : ""}</span></span>
-    <span class="rib-cell"><span class="k">Developer</span><span class="v" style="font-size:15px">${esc(a.owner_name||"unknown")}</span></span>
+    <span class="rib-cell"><span class="k">${T("Platform")}</span><span class="v" style="font-size:19px">${PF[a.platform]||esc(a.platform)}</span></span>
+    ${a.repo_url ? `<span class="rib-cell"><span class="k">${T("Source Code")}</span><span class="v" style="font-size:15px"><a class="dl-sub" href="${esc(a.repo_url)}" target="_blank" rel="noopener nofollow">${esc(repoShort(a.repo_url))}</a></span></span>` : ""}
+    <span class="rib-cell"><span class="k">${T("Last Updated")}</span><span class="v" style="font-size:15px">${a.updated_at? new Date(a.updated_at*1000).toLocaleDateString(): "—"}${a.flagged?`<span style="color:#ff9f0a;font-size:12.5px"> · ${T("under review")}</span>`:""}${isAdm && !a.published ? `<span class="dim" style="font-size:12.5px"> · ${T("hidden from store")}</span>` : ""}</span></span>
+    <span class="rib-cell"><span class="k">${T("Developer")}</span><span class="v" style="font-size:15px">${esc(a.owner_name||"unknown")}</span></span>
   </div>
 
-  ${a.shots.length ? `<section class="shots-title-row"><h2 style="font-size:22px;font-weight:600;letter-spacing:-.02em">Screenshots</h2></section>
+  ${a.shots.length ? `<section class="shots-title-row"><h2 style="font-size:22px;font-weight:600;letter-spacing:-.02em">${T("Screenshots")}</h2></section>
     <div class="screens-list">${a.shots.map(s=>`<img src="${esc(absUrl(s))}" alt="" loading="lazy">`).join("")}</div>` : ""}
 
-  ${a.long_desc ? `<section class="p-col"><h2 style="font-size:20px;font-weight:650;letter-spacing:-.01em;margin-bottom:14px">About This App</h2><p class="p-desc">${esc(a.long_desc)}</p></section>` : ""}
+  ${a.long_desc ? `<section class="p-col"><h2 style="font-size:20px;font-weight:650;letter-spacing:-.01em;margin-bottom:14px">${T("About This App")}</h2><p class="p-desc">${esc(a.long_desc)}</p></section>` : ""}
 
   <div class="manage-bar">
-    ${canManage ? `<a class="get-button gray pill" href="#/edit/${esc(a.slug)}">✎ Edit listing</a>`:""}
-    ${isAdm && a.flagged ? `<button class="get-button blue pill" onclick='adminAction(${JSON.stringify(slug)}, "approve")'>✓ Approve flagged report</button>` : ""}
-    ${isAdm && a.published ? `<button class="get-button gray pill" title="Soft-remove: gone from the shelf, still here via its link (and the audit page)" onclick='adminAction(${JSON.stringify(slug)}, "unpublish")'>🙈 Hide from store</button>` : ""}
-    ${isAdm && !a.published ? `<button class="get-button blue pill" title="Put it back on the shelf" onclick='adminAction(${JSON.stringify(slug)}, "republish")'>↺ Republish</button>` : ""}
-    ${isAdm ? `<button class="get-button gray pill dangerish" data-purge="${esc(a.slug)}">Hard delete…</button>` : ""}
+    ${canManage ? `<a class="get-button gray pill" href="#/edit/${esc(a.slug)}">✎ ${T("Edit listing")}</a>`:""}
+    ${isAdm && a.flagged ? `<button class="get-button blue pill" onclick='adminAction(${JSON.stringify(slug)}, "approve")'>${T("✓ Approve flagged report")}</button>` : ""}
+    ${isAdm && a.published ? `<button class="get-button gray pill" title="${T("Soft-remove: gone from the shelf, still here via its link (and the audit page)")}" onclick='adminAction(${JSON.stringify(slug)}, "unpublish")'>🙈 ${T("Hide from store")}</button>` : ""}
+    ${isAdm && !a.published ? `<button class="get-button blue pill" title="${T("Put it back on the shelf")}" onclick='adminAction(${JSON.stringify(slug)}, "republish")'>↺ ${T("Republish")}</button>` : ""}
+    ${isAdm ? `<button class="get-button gray pill dangerish" data-purge="${esc(a.slug)}">${T("Hard delete…")}</button>` : ""}
     ${ME?.ok && !a.is_owner ? flagBtn(a) : ""}
   </div>`;
   v.querySelectorAll("[data-withdraw]").forEach(bindWithdraw);
@@ -356,7 +359,7 @@ async function viewApp(slug) {
 
 function flagBtn(a) {
   const on = !!a.flagged;
-  return `<button class="get-button gray pill" data-flag="${esc(a.slug)}">${on?"🚩 Already flagged":"🏳️ Report a problem with this app"}</button>`;
+  return `<button class="get-button gray pill" data-flag="${esc(a.slug)}">${on?T("🚩 Already flagged"):T("🏳️ Report a problem with this app")}</button>`;
 }
 
 // event delegation for buttons generated above
@@ -398,35 +401,51 @@ function ago(ts) {
 async function viewAdmin() {
   const v = $view();
   viewTitle("Admin");
-  let audits=[], users=[];
+  let audits=[], users=[], subs=[];
   try { audits = (await api("/api/admin/audit?limit=200")).audits || []; } catch {}
   try { users = (await api("/api/admin/users")).users || []; } catch {}
+  try { subs = (await api("/api/admin/submissions")).submissions || []; } catch {}
   if (!audits.length && !users.length) {
-    v.innerHTML = `<div class="center-empty"><h2>Couldn't load admin data</h2><p>Check the connection and hit refresh.</p></div>`; return;
+    v.innerHTML = `<div class="center-empty"><h2>${T("Couldn't load admin data")}</h2><p>${T("Check the connection and hit refresh.")}</p></div>`; return;
   }
   const skip = new Set(["slug","email","when"]);
   const notes = o => Object.entries(o).filter(([k,val]) => !skip.has(k) && val != null && val !== false && val !== "")
       .map(([k,val]) => `${k}: ${typeof val === "object" ? JSON.stringify(val) : val}`).join(" · ");
   v.innerHTML = `
     <div class="guttered">
-    <h1 style="font-size:28px;font-weight:700;letter-spacing:-.02em;margin-top:36px;padding-bottom:10px">Accounts</h1>
-    <div class="tbl-wrap" style="margin-top:8px"><table class="tbl"><thead><tr><th>Email</th><th>Name (editable)</th><th>GitHub handle</th><th>Role</th><th></th></tr></thead>
+    <section class="sec-card" style="margin-top:24px"><h2>${T("Submissions queue")}</h2>
+      <p class="dim" style="margin:2px 0 10px">${T("Student repo submissions from the store and Classroom. Approve publishes their listing; reject sends it back with a note.")}</p>
+      <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center">
+        <button type="button" class="get-button blue pill" onclick="importClassroom()">${T("⇩ Import from Classroom")}</button>
+        <button type="button" class="get-button gray pill" onclick="syncRoster()">${T("⟳ Sync roster")}</button>
+        <span id="qMsg" class="dim"></span>
+      </div>
+      ${subs.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${T("App / student")}</th><th>${T("Repo")}</th><th>${T("Status")}</th><th></th></tr></thead><tbody>
+        ${subs.map(s=>`<tr>
+          <td>${esc(s.app_name||s.app_slug)}${s.student_full_name?` · ${esc(s.student_full_name)}`:""}${s.student_email?`<br><span class="dim" style="font-size:12px">${esc(s.student_email)}</span>`:""}</td>
+          <td class="mono dim" style="font-size:12.5px;max-width:200px;overflow:hidden;text-overflow:ellipsis"><a href="${esc(s.repo_url)}" target="_blank" rel="noopener">${esc((s.repo_url||"").replace(/^https?:\/\/github\.com\//,""))}</a>${s.source==="classroom"?`<br><span class="dim" style="font-size:11.5px">${T("via Classroom")}</span>`:""}</td>
+          <td><b>${esc(s.status)}</b>${s.app_slug?` · <a href="#/app/${encodeURIComponent(s.app_slug)}">${esc(s.app_slug)}</a>`:""}${s.note?`<br><span class="dim" style="font-size:12px;max-width:260px;display:inline-block">${esc(s.note)}</span>`:""}</td>
+          <td style="white-space:nowrap">${s.status==="pending"?`<button type="button" class="get-button blue pill" style="padding:5px 13px" onclick="subAction(${Number(s.id)},'approve')">${T("✓ Approve")}</button> <button type="button" class="get-button gray pill" style="padding:5px 13px" onclick="subAction(${Number(s.id)},'reject')">${T("✕ Reject")}</button>`:""}</td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="dim">${T("No submissions yet.")}</p>`}
+    </section>
+    <h1 style="font-size:28px;font-weight:700;letter-spacing:-.02em;margin-top:36px;padding-bottom:10px">${T("Accounts")}</h1>
+    <div class="tbl-wrap" style="margin-top:8px"><table class="tbl"><thead><tr><th>${T("Email")}</th><th>${T("Name (editable)")}</th><th>${T("GitHub handle")}</th><th>${T("Role")}</th><th></th></tr></thead>
       <tbody>${users.map(u=>`<tr data-uid="${u.id}">
-        <td style="max-width:240px;overflow:hidden;text-overflow:ellipsis">${esc(u.email)}${u.is_admin?' <span class="dim">· admin</span>':""}</td>
+        <td style="max-width:240px;overflow:hidden;text-overflow:ellipsis">${esc(u.email)}${u.is_admin?` <span class="dim">· ${T("admin")}</span>`:""}</td>
         <td><input type="text" data-f="name" value="${esc(u.display_name||"")}" style="width:100%;min-width:130px;padding:5px 9px;border:none;background:var(--quinary);border-radius:7px"/></td>
         <td><input type="text" data-f="github" class="mono" value="${esc(u.github||"")}" style="width:100%;min-width:120px;padding:5px 9px;border:none;background:var(--quinary);border-radius:7px"/></td>
-        <td class="dim">${u.is_admin?"—":"student"}</td></tr>`).join("") || `<tr><td colspan="5" class="dim">No accounts yet.</td></tr>`}
+        <td class="dim">${u.is_admin?T("admin"):T("student")}</td></tr>`).join("") || `<tr><td colspan="5" class="dim">${T("No accounts yet.")}</td></tr>`}
       </tbody></table></div>
 
-    <section class="sec-card"><h2>Audit log</h2>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Listing</th><th>Details</th></tr></thead>
+    <section class="sec-card"><h2>${T("Audit log")}</h2>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>${T("When")}</th><th>${T("Who")}</th><th>${T("Action")}</th><th>${T("Listing")}</th><th>${T("Details")}</th></tr></thead>
       <tbody>${audits.map(a=>`<tr>
         <td class="mono dim" style="white-space:nowrap">${ago(a.when)}</td>
         <td style="max-width:230px;overflow:hidden;text-overflow:ellipsis">${esc(a.email||"—")}</td>
         <td><b>${esc(a.action)}</b></td>
         <td class="mono" style="font-size:12.5px">${a.slug?esc(a.slug):"—"}</td>
         <td class="dim" style="font-size:12.5px;max-width:380px">${esc(notes(a))||""}</td></tr>`).join("")
-        || `<tr><td colspan="5" class="dim">Nothing yet — actions will appear here as students sign up and publish.</td></tr>`}
+        || `<tr><td colspan="5" class="dim">${T("Nothing yet — actions will appear here as students sign up and publish.")}</td></tr>`}
       </tbody></table></div>
     </section></div>`;
 
@@ -434,13 +453,13 @@ async function viewAdmin() {
     const id = tr.dataset.uid;
     const val = f => tr.querySelector(`[data-f="${f}"]`)?.value ?? "";
     const rowBtns = document.createElement("td");   // action cell per row
-    rowBtns.innerHTML = `<button class="get-button blue pill" style="padding:5px 13px">Save</button> <button class="get-button gray pill" style="margin-left:6px;padding:5px 13px" data-act="reset" title="Back to defaults">Reset</button>`;
+    rowBtns.innerHTML = `<button class="get-button blue pill" style="padding:5px 13px">${T("Save")}</button> <button class="get-button gray pill" style="margin-left:6px;padding:5px 13px" data-act="reset" title="${T("Back to defaults")}">${T("Reset")}</button>`;
     tr.appendChild(rowBtns);
     rowBtns.addEventListener("click", async e => {
       const act = e.target.dataset?.act || "save"; if (!act) return;
       try {
         if (act === "save") await api(`/api/users/${id}`, {method:"POST", json:{name:val("name"), github:val("github")}});
-        else { if (!confirm(`Reset this user's name & handle to defaults?`)) return; await api(`/api/users/${id}`, {method:"POST", json:{reset:true}}); }
+        else { if (!confirm(T(`Reset this user's name & handle to defaults?`))) return; await api(`/api/users/${id}`, {method:"POST", json:{reset:true}}); }
         toast("Saved."); setTimeout(viewAdmin, 500);
       } catch (er) { toast("!"+(er.message||er), 6000); }
     });
@@ -461,7 +480,7 @@ async function viewMy() {
   const v = $view();
   if (!ME?.ok) return guard(viewMy);
   viewTitle("My Apps");
-  v.innerHTML = `<div class="loading">Loading your listings…</div>`;
+  v.innerHTML = `<div class="loading">${T("Loading your listings…")}</div>`;
   const rows = [];
   for (const slug of ME.myApps||[]) {
     try { rows.push(await api(`/api/apps/${encodeURIComponent(slug)}`)); } catch {}
@@ -469,14 +488,14 @@ async function viewMy() {
   const flagged = ME.admin ? (ME.pendingReview||[]).filter(p => !(ME.myApps||[]).includes(p.slug)) : [];
   v.innerHTML = `
    <div class="guttered">
-     <h1 style="font-size:28px;font-weight:700;letter-spacing:-.02em;margin-top:36px;padding-bottom:4px">My Apps</h1>
+     <h1 style="font-size:28px;font-weight:700;letter-spacing:-.02em;margin-top:36px;padding-bottom:4px">${T("My Apps")}</h1>
      ${rows.length ? rows.map((a,i)=>`<a class="lk-item" style="max-width:560px;border-top:1px solid var(--quaternary)" href="#/app/${esc(a.slug)}">
        ${iconHtml(a,72)}
        <span class="lk-body"><span class="lk-title">${esc(a.name)}</span>
-         <span class="lk-sub" style="-webkit-line-clamp:1">${a.flagged?"⚠ under review · ":""}Updated ${new Date((a.updated_at||0)*1000).toLocaleDateString()}${a.verified==="verified"?" · ✓ verified":""}</span></span>
-       <button class="get-button gray pill" style="align-self:center" onclick="event.preventDefault();location.hash='#/edit/${esc(a.slug)}'">Edit</button>
+         <span class="lk-sub" style="-webkit-line-clamp:1">${a.flagged?T("⚠ under review · "):""}${T("Updated")} ${new Date((a.updated_at||0)*1000).toLocaleDateString()}${a.verified==="verified"?T(" · ✓ verified"):""}</span></span>
+       <button class="get-button gray pill" style="align-self:center" onclick="event.preventDefault();location.hash='#/edit/${esc(a.slug)}'">${T("Edit")}</button>
      </a>`).join("")
-     : `<div class="center-empty"><h2>You haven't published anything yet</h2><p>Your first listing is one step away.</p><a class="get-button blue pill" href="#/publish">Publish your app →</a></div>`}
+     : `<div class="center-empty"><h2>${T("You haven't published anything yet")}</h2><p>${T("Your first listing is one step away.")}</p><a class="get-button blue pill" href="#/publish">${T("Publish your app →")}</a></div>`}
 
      ${ME.admin ? `
       <section style="margin-top:40px"><h2 style="font-size:19px;font-weight:650;margin-bottom:14px">Flagged for review${flagged.length?"":" (none right now)"}</h2>
@@ -506,37 +525,37 @@ function pfOptions(sel) {
 function renderForm(app, shots) {
   editingSlug = app?.slug || null;
   const isEdit = !!app;
-  viewTitle(isEdit ? "Edit Listing" : "Publish");
+  viewTitle(isEdit ? T("Edit Listing") : T("Publish"));
   const v = $view();
   const val = n => esc(app ? (app[n] ?? "") : "");
   v.innerHTML = `
    <div class="form-card">
-     <h1 style="font-size:28px;font-weight:700;letter-spacing:-.02em">${isEdit?"Edit listing":"Publish a new app"}</h1>
-     <p class="dim" style="margin-top:6px">Everything students see on your shelf.</p>
+     <h1 style="font-size:28px;font-weight:700;letter-spacing:-.02em">${T(isEdit?"Edit listing":"Publish a new app")}</h1>
+     <p class="dim" style="margin-top:6px">${T("Everything students see on your shelf.")}</p>
 
      <div class="pub-grid">
        <div id="iconPane" style="min-width:120px;max-width:170px;display:flex;flex-direction:column;gap:10px"></div>
        <form id="appForm" novalidate style="flex:1;min-width:0">
 
-         <label>App name *<input name="name" required maxlength="80" value="${val("name")}" placeholder="e.g. Planificador de Estudio">
-           ${isEdit ? "" : '<span class="dim sub-2">Shown big on your app page.</span>'}</label>
-         ${isEdit ? "" : `<label>App ID (your store page) *
+         <label>${T("App name")} *<input name="name" required maxlength="80" value="${val("name")}" placeholder="e.g. Planificador de Estudio">
+           ${isEdit ? "" : `<span class="dim sub-2">${T("Shown big on your app page.")}</span>`}</label>
+         ${isEdit ? "" : `<label>${T("App ID")} <span class="dim">(your store page)</span> *
             <input id="slugInp" name="slug" required pattern="[a-z0-9][a-z0-9_-]{2,39}" value="${esc(defaultSlug(app?.name||""))}">
-            <span class="dim sub-2">letters, numbers and dashes — becomes the page #/app/&lt;id&gt;</span></label>`}
+            <span class="dim sub-2">${T("letters, numbers and dashes — becomes the page #/app/&lt;id&gt;")}</span></label>`}
 
-         <label>Platform *<select name="platform">${pfOptions(app?.platform||"android")}</select></label>
+         <label>${T("Platform")} *<select name="platform">${pfOptions(app?.platform||"android")}</select></label>
 
-         <label>Short description * (shown on the shelf)
-           <input name="short_desc" required maxlength="200" value="${val("short_desc")}" placeholder="One good sentence about your app."><span class="dim sub-2">≤ 200 characters</span></label>
+         <label>${T("Short description")} * <span class="dim">(shown on the shelf)</span>
+           <input name="short_desc" required maxlength="200" value="${val("short_desc")}" placeholder="${T("One good sentence about your app.")}"><span class="dim sub-2">${T("≤ 200 characters")}</span></label>
 
-         <label>Description<textarea name="long_desc" rows="7" maxlength="5000" placeholder="What does it do? Why is it cool? What did you learn building it?">${val("long_desc")}</textarea></label>
+         <label>${T("Description")}<textarea name="long_desc" rows="7" maxlength="5000" placeholder="${T("What does it do? Why is it cool? What did you learn building it?")}">${val("long_desc")}</textarea></label>
 
-         <label>GitHub repository *
+         <label>${T("GitHub repository")} *
            <input name="repo_url" value="${val("repo_url")}" placeholder="https://github.com/you/your-app">
-           <span class="dim sub-2">The download button automatically points at the newest .apk/.ipa in this repo's GitHub releases — and we check it really is yours.</span></label>
+           <span class="dim sub-2">${T("The download button automatically points at the newest .apk/.ipa in this repo's GitHub releases — and we check it really is yours.")}</span></label>
 
          ${isEdit ? `<div id="ownStatus" class="ownbox dim"></div>` : ""}
-         ${isEdit ? "" : `<p class="dim sub-2">Screenshots come next: publish first, then add up to 8 marketing shots from your listing's edit page.</p>`}
+         ${isEdit ? "" : `<p class="dim sub-2">${T("Screenshots come next: publish first, then add up to 8 marketing shots from your listing's edit page.")}</p>`}
        </form>
      </div>
 
@@ -548,23 +567,23 @@ function renderForm(app, shots) {
       </section>
 
       <div class="pub-actions row spread" style="margin-top:28px;max-width:640px">
-        <a class="get-button gray pill" href="#/app/${esc(app.slug)}">Cancel</a><span>
-          ${ME.admin && app.published ? `<button type="button" class="get-button gray pill" onclick='adminAction(${JSON.stringify(app.slug)}, "unpublish")'>Unpublish</button>` : ""}
+        <a class="get-button gray pill" href="#/app/${esc(app.slug)}">${T("Cancel")}</a><span>
+          ${ME.admin && app.published ? `<button type="button" class="get-button gray pill" onclick='adminAction(${JSON.stringify(app.slug)}, "unpublish")'>${T("Unpublish")}</button>` : ""}
         </span>
         <span>
-          <button type="button" class="get-button gray pill dangerish" data-withdraw="${esc(app.slug)}">Withdraw (hide)</button>
-          <button class="get-button blue pill" onclick="saveEdit()">Save changes</button>
+          <button type="button" class="get-button gray pill dangerish" data-withdraw="${esc(app.slug)}">${T("Withdraw (hide)")}</button>
+          <button class="get-button blue pill" onclick="saveEdit()">${T("Save changes")}</button>
         </span>
       </div>` : `
       <div class="pub-actions row spread" style="margin-top:28px;max-width:640px">
-        <a class="get-button gray pill" href="#/">Cancel</a>
-        <span><button class="get-button blue pill" onclick="createApp()">Publish my app →</button></span>
+        <a class="get-button gray pill" href="#/">${T("Cancel")}</a>
+        <span><button class="get-button blue pill" onclick="createApp()">${T("Publish my app →")}</button></span>
       </div>`}`;
   // icon pane (its own mini form-ish area so it can sit left of fields)
   const pane = v.querySelector("#iconPane");
   pane.innerHTML = `
     <div id="iconPrev" class="icon-prev"></div>
-    <label class="filelab"><input type="file" accept="image/png,image/jpeg,image/webp" hidden onchange="pickIcon(this)">Choose icon…</label>`;
+    <label class="filelab"><input type="file" accept="image/png,image/jpeg,image/webp" hidden onchange="pickIcon(this)">${T("Choose icon…")}</label>`;
 
   renderShots();
   setIconPreview(app?.icon_path||"", app ? "" : defaultLetter());
@@ -711,6 +730,94 @@ function renderShots() {
      </figcaption></figure>`).join("");
 }
 
+// ---------------- submit an app (repo-link pipeline)
+async function viewSubmit() {
+  const v = $view();
+  viewTitle("Submit App");
+  v.innerHTML = `<div class="guttered">
+    <section class="sec-card">
+      <h2>${T("Submit your app")}</h2>
+      <p class="dim" style="margin:4px 0 12px">${T(`Paste your GitHub repo link — we check it for you. Put <b>imagen1.png, imagen2.png…</b> (max 8) at the repo root as store art; the first one becomes your icon. Publish a release with an <span class="mono">.apk</span>/<span class="mono">.ipa</span> so students can download it.`)}</p>
+      <form id="subForm" style="display:grid;gap:10px;max-width:560px">
+        <input name="repo_url" placeholder="https://github.com/you/your-app" required style="padding:9px 12px;border:none;background:var(--quinary);border-radius:9px"/>
+        <div style="display:flex;gap:10px">
+          <input name="app_name" placeholder="${T("App name (optional — defaults to repo name)")}" style="flex:1;padding:9px 12px;border:none;background:var(--quinary);border-radius:9px"/>
+          <select name="platform" style="padding:9px 12px;border:none;background:var(--quinary);border-radius:9px">
+            <option value="android">${T("Android (.apk)")}</option>
+            <option value="ios">${T("iOS (.ipa)")}</option>
+          </select>
+        </div>
+        <button type="submit" class="get-button blue pill" style="justify-self:start">${T("Submit for review →")}</button>
+      </form>
+      <div id="subResult"></div>
+    </section>
+    <section class="sec-card"><h2>${T("My submissions")}</h2><div id="mySubs"><p class="dim">${T("Loading…")}</p></div></section>
+  </div>`;
+
+  $("#subForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
+    try {
+      const d = Object.fromEntries(new FormData(e.target));
+      if (!validRepoUrl((d.repo_url||"").trim())) throw new Error(T("That doesn't look like a github.com repository link."));
+      const r = await api("/api/submit", {method:"POST", json:{repo_url:d.repo_url.trim(), app_name:(d.app_name||"").trim(), platform:d.platform}});
+      $(`#subResult`).innerHTML = `<div class="ownbox ok" style="margin-top:14px">✓ ${T("Submitted!")} <b>${esc(r.name)}</b> ${T("is queued for review")}${r.release?T(` · release found`):``}. ${r.images?`${r.images} root image(s) imported.`:""}
+        ${(r.notes||[]).map(n=>`<br><span class="dim">⚠ ${esc(n)}</span>`).join("")}
+        ${(r.warnings||[]).map(w=>`<br><span class="dim">${esc(w)}</span>`).join("")}
+        <br><a href="#/app/${encodeURIComponent(r.slug)}" style="display:inline-block;margin-top:8px">${T("View listing →")}</a></div>`;
+      toast(T("Submitted ✓")); loadMySubs();
+    } catch (err) { $(`#subResult`).innerHTML = `<p class="dim err" style="margin-top:12px">${esc(String(err.message||err))}</p>`; }
+    finally { btn.disabled = false; }
+  });
+  loadMySubs();
+}
+
+async function loadMySubs() {
+  const box = $(`#mySubs`); if (!box) return;
+  try {
+    const r = await api("/api/me/submissions");
+    const rows = r.submissions || [];
+    if (!rows.length) { box.innerHTML = `<p class="dim">${T("Nothing submitted yet.")}</p>`; return; }
+    const badge = s => ({pending:`<span class='badge warn'>${T("Pending")}</span>`, approved:`<span class='badge ok'>${T("Approved · live")}</span>`, rejected:`<span class='badge bad'>${T("Rejected")}</span>`}[s] || esc(s));
+    box.innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${T("App")}</th><th>${T("Repo")}</th><th>${T("Status")}</th><th>${T("Note")}</th></tr></thead><tbody>
+      ${rows.map(s=>`<tr>
+        <td>${esc(s.app_name||s.app_slug)}${s.app_slug?` · <a href="#/app/${encodeURIComponent(s.app_slug)}">${esc(s.app_slug)}</a>`:""}</td>
+        <td class="mono dim" style="font-size:12.5px;max-width:220px;overflow:hidden;text-overflow:ellipsis"><a href="${esc(s.repo_url)}" target="_blank" rel="noopener">${esc((s.repo_url||"").replace(/^https?:\/\/github\.com\//,""))}</a></td>
+        <td>${badge(s.status)}</td>
+        <td class="dim" style="font-size:12.5px;max-width:300px">${esc(s.note||"")}</td></tr>`).join("")}
+      </tbody></table></div>`;
+  } catch (e) { box.innerHTML = `<p class="dim err">${esc(String(e.message||e))}</p>`; }
+}
+
+// ---------------- admin queue actions (inside #/audit)
+async function importClassroom() {
+  const msg = $("#qMsg"); if (msg) msg.textContent = T("importing from Classroom…");
+  try {
+    const r = await api("/api/admin/import/classroom", {method:"POST", json:{}});
+    if (msg) msg.textContent = `${T("Imported")} ${r.imported} ${r.imported===1?T("submission"):T("submissions")}.` + ((r.errors||[]).length ? ` · ${r.errors.length} ${T("errors")}` : "");
+  } catch (e) { if (msg) msg.textContent = String(e.message||e); }
+  setTimeout(viewAdmin, 700);
+}
+
+async function syncRoster() {
+  const msg = $("#qMsg"); if (msg) msg.textContent = T("syncing roster…");
+  try {
+    const r = await api("/api/admin/roster/sync", {method:"POST", json:{}});
+    if (msg) msg.textContent = `${T("Roster synced")}: ${r.students} students across ${r.courses} courses.`;
+  } catch (e) { if (msg) msg.textContent = String(e.message||e); }
+  setTimeout(viewAdmin, 700);
+}
+
+async function subAction(id, act) {
+  let reason = "";
+  if (act === "reject") { reason = prompt(T("Reason for rejection (sent back to the student):")) ?? ""; if (!reason.trim()) return; }
+  try {
+    await api(`/api/admin/submissions/${id}/${act}`, {method:"POST", json:{reason}});
+    toast(act === "approve" ? T("Approved — listing is live.") : T("Rejected."));
+    setTimeout(viewAdmin, 500);
+  } catch (e) { toast("!"+(e.message||e), 6000); }
+}
+
 // ---------------- boot
 (async function init() {
   await loadMe();
@@ -749,3 +856,4 @@ window.refreshDl=refreshDl; window.adminAction=adminAction; window.flagBtn=flagB
 window.defaultSlug=n=>(n||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,40);
 window.pickIcon=pickIcon; window.createApp=createApp; window.saveEdit=saveEdit;
 window.uploadShot=uploadShot; window.shotOp=shotOp; window.renderShots=renderShots;
+window.subAction=subAction; window.importClassroom=importClassroom; window.syncRoster=syncRoster;

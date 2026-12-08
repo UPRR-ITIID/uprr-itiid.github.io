@@ -32,38 +32,38 @@
 <div class="overlay" id="authOverlay">
   <div class="modal-card" style="position:relative">
     <button class="x" onclick="closeAuth()" aria-label="Close">×</button>
-    <p class="dim pf-sub" style="margin:0 2px 14px;font-size:12.5px">Browsing is open to everyone — accounts (and publishing) are for UPRR students &amp; faculty.</p>
+    <p class="dim pf-sub" style="margin:0 2px 14px;font-size:12.5px" data-i18n="Browsing is open to everyone — accounts (and publishing) are for UPRR students &amp; faculty.">Browsing is open to everyone — accounts (and publishing) are for UPRR students &amp; faculty.</p>
     <div class="tabs">
-      <button type="button" id="tabLogin" onclick="setAuthTab('login')">Sign In</button>
-      <button type="button" id="tabRegister" onclick="setAuthTab('register')">Create Account</button>
+      <button type="button" id="tabLogin" onclick="setAuthTab('login')" data-i18n="Sign In">Sign In</button>
+      <button type="button" id="tabRegister" onclick="setAuthTab('register')" data-i18n="Create Account">Create Account</button>
     </div>
 
     <form id="loginForm" onsubmit="doLogin(event)">
-      <label>Email
+      <label><span data-i18n="Email">Email</span>
         <input name="email" autocomplete="username" placeholder="you@uprr.edu.mx"/>
       </label>
-      <label>Password
+      <label><span data-i18n="Password">Password</span>
         <input type="password" name="password" autocomplete="current-password"/>
       </label>
       <span class="msg hidden" id="authMsg"></span>
-      <button type="submit" class="get-button pill blue" style="width:100%;margin-top:6px">Sign in</button>
+      <button type="submit" class="get-button pill blue" style="width:100%;margin-top:6px" data-i18n="Sign in">Sign in</button>
     </form>
 
     <form id="registerForm" onsubmit="doRegister(event)" class="hidden">
-      <p class="pf-email dim">A UPRR email is required — @uprr.edu.mx or @pr.upr.edu.</p>
-      <label>Your name <span class="dim">(how you're credited)</span>
+      <p class="pf-email dim" data-i18n="A UPRR email is required — @uprr.edu.mx or @pr.upr.edu.">A UPRR email is required — @uprr.edu.mx or @pr.upr.edu.</p>
+      <label><span data-i18n="Your name">Your name</span> <span class="dim" data-i18n="(how you're credited)">(how you're credited)</span>
         <input name="name" placeholder="e.g. Miguel Cruz"/>
       </label>
-      <label>Email
+      <label><span data-i18n="Email">Email</span>
         <input name="email" autocomplete="username" placeholder="you@uprr.edu.mx"/>
       </label>
-      <label>Password <span class="dim">(min 8 characters)</span>
+      <label><span data-i18n="Password">Password</span> <span class="dim" data-i18n="(min 8 characters)">(min 8 characters)</span>
         <input type="password" name="password" autocomplete="new-password"/>
       </label>
-      <label class="gh-hint">GitHub account <span class="dim">— verifies the repos you post are yours</span>
+      <label class="gh-hint"><span data-i18n="GitHub account">GitHub account</span> <span class="dim" data-i18n="— verifies the repos you post are yours">— verifies the repos you post are yours</span>
         <input name="github" class="mono" placeholder="your-github-handle"/>
       </label>
-      <button type="submit" class="get-button pill blue" style="width:100%;margin-top:6px">Create my account</button>
+      <button type="submit" class="get-button pill blue" style="width:100%;margin-top:6px" data-i18n="Create my account">Create my account</button>
     </form>
   </div>
 </div>
@@ -72,18 +72,18 @@
 <div class="overlay" id="profileModal">
   <div class="modal-card" style="position:relative">
     <button class="x" onclick="closeProfile()" aria-label="Close">×</button>
-    <h3 style="font-size:18px;font-weight:650;margin-bottom:2px">Account</h3>
+    <h3 style="font-size:18px;font-weight:650;margin-bottom:2px" data-i18n="Account">Account</h3>
     <p class="pf-email dim" style="margin-top:4px"></p>
     <form onsubmit="saveProfile(event)">
-      <label>Display name <span class="dim">— your developer credit</span>
+      <label><span data-i18n="Display name">Display name</span> <span class="dim" data-i18n="— your developer credit">— your developer credit</span>
         <input id="pfName"/>
       </label>
-      <label>GitHub handle <span class="dim">— we check it against the owner of your linked repos</span>
+      <label><span data-i18n="GitHub handle">GitHub handle</span> <span class="dim" data-i18n="— we check it against the owner of your linked repos">— we check it against the owner of your linked repos</span>
         <input id="pfGh" class="mono" placeholder="github-handle" spellcheck="false"/>
       </label>
       <div style="display:flex;gap:10px;margin-top:20px">
-        <button type="submit" class="get-button pill blue">Save changes</button>
-        <button type="button" class="get-button gray" onclick="closeProfile()">Close</button>
+        <button type="submit" class="get-button pill blue" data-i18n="Save changes">Save changes</button>
+        <button type="button" class="get-button gray" onclick="closeProfile()" data-i18n="Close">Close</button>
       </div>
     </form>
   </div>
@@ -92,6 +92,7 @@
 <div class="toast hidden" id="toast"></div>
 <script>window.__API__ = ""; /* split-deploy: overwritten by config.js (GitHub Pages build) */</script>
 <script src="/config.js" onerror="/* no external API — same-origin mode */"></script>
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

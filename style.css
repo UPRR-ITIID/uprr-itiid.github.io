@@ -317,8 +317,8 @@ textarea{resize:vertical;line-height:1.5}
 /* ================================================================ modals */
 .overlay{position:fixed;inset:0;z-index:80;display:none;background:rgba(0,0,0,.45);-webkit-backdrop-filter:blur(18px) saturate(1.25);backdrop-filter:blur(18px) saturate(1.25)}
 .overlay.on{display:flex;align-items:center;justify-content:center}
-.modal-card{background:#fff;width:min(460px,92vw);border-radius:var(--r-lg);padding:34px 30px 30px;color:var(--textPrimary);box-shadow:0 18px 70px rgba(0,0,0,.4)}
-.modal-card .x{position:absolute;top:16px;right:16px;width:28px;height:28px;border-radius:50%;border:none;background:rgba(0,0,0,.06);color:#3c3c43;font-size:17px;line-height:1;cursor:pointer}
+.modal-card{background:var(--topnavBG);width:min(460px,92vw);border-radius:var(--r-lg);padding:34px 30px 30px;color:var(--textPrimary);box-shadow:0 18px 70px rgba(0,0,0,.4)}
+.modal-card .x{position:absolute;top:16px;right:16px;width:28px;height:28px;border-radius:50%;border:none;background:var(--quinary);color:var(--textSecondary);font-size:17px;line-height:1;cursor:pointer}
 .modal-card .x:hover{background:var(--textTertiary)}
 
 .tabs{display:flex;margin-bottom:20px}
@@ -336,12 +336,20 @@ textarea{resize:vertical;line-height:1.5}
 .dl-sub{text-decoration:none!important;cursor:pointer;font-weight:500;color:var(--keyColor)}
 .no-dl{margin-top:28px;padding:18px 20px;border-radius:var(--r-sm);background:var(--quinary);font-size:13.5px;display:flex;flex-direction:column;gap:8px}
 .manage-bar{margin-top:28px;padding:14px 16px;border:1px dashed var(--labelDivider);border-radius:var(--r-md);background:#fffbe6;color:#7a5f00;font-size:13.5px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+@media (prefers-color-scheme:dark){.manage-bar{background:rgba(255,214,10,.12);color:#ffd76e;border-color:rgba(255,214,10,.35)}}
+
+/* hard guarantee: nothing ever scrolls the page sideways */
+html,body{max-width:100%;overflow-x:clip}
+img,video{max-width:100%}
 
 /* ============================================================ fill-ins */
 .sh-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(252px,1fr));gap:4px 6px;padding:8px var(--gutter) 14px}
 .sh-grid .ranked{display:block}
 .pub-actions{display:flex;align-items:center}
 .badge.ok{display:inline-block;background:#ddf7e9;color:#0b6b3a;border-radius:calc(1e4px);padding:3.5px 10px;font-size:12px;font-weight:550;margin-top:8px}
+.badge.warn{display:inline-block;background:#fff3d9;color:#8a6d1a;border-radius:calc(1e4px);padding:3.5px 10px;font-size:12px;font-weight:550;margin-top:8px}
+.badge.bad{display:inline-block;background:#ffe3dc;color:#b03620;border-radius:calc(1e4px);padding:3.5px 10px;font-size:12px;font-weight:550;margin-top:8px}
+@media (prefers-color-scheme:dark){.badge.warn{background:rgba(255,177,64,.15);color:#ffd06e}.badge.bad{background:rgba(255,99,88,.15);color:#ff9d8f}}
 .get-button.dangerish,.shotbtns .dangerish{color:#c8452f!important}
 button.dangerish,.shotbtns button{background:none;border:0;cursor:pointer;padding:6px 9px;border-radius:calc(1e4px);font-size:13px;color:var(--textSecondary)}
 .shotbtns button:hover:not(:disabled){color:#c8452f;background:rgba(0,0,0,.06)}

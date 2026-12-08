@@ -338,7 +338,9 @@ async function refreshDl(slug) {
 }
 
 // ---------------- product page
-function repoShort(u){ try { return new URL(u).hostname.replace(/^www\./,"") + u.split("/").slice(3,-1).join("/"); } catch { return u; } }
+// Repo link label reads "owner/repo" on GitHub (and host + path elsewhere) — never a mashed hostname+fragment.
+function repoShort(u){ try { const p = new URL(u); const parts = p.pathname.split("/").filter(Boolean).slice(0,2).join("/");
+  return /(^|\.)github\.com$/i.test(p.hostname) ? parts : (p.hostname.replace(/^www\./,"") + "/" + parts); } catch { return u; } }
 
 async function viewApp(slug) {
   const v = $view();

@@ -341,6 +341,16 @@ async function viewApp(slug) {
   const isAdm = !!ME?.admin;
   viewTitle(a.name);
   const tintBg = tint(a.slug, 1);
+  // The manage bar is a dashed yellow admin/owner strip — render it only when it has buttons,
+  // otherwise logged-out visitors got an empty yellow band at the bottom of every app page.
+  const manageBtns = [
+    canManage ? `<a class="get-button gray pill" href="#/edit/${esc(a.slug)}">✎ ${T("Edit listing")}</a>` : "",
+    isAdm && a.flagged ? `<button class="get-button blue pill" onclick='adminAction(${JSON.stringify(slug)}, "approve")'>${T("✓ Approve flagged report")}</button>` : "",
+    isAdm && a.published ? `<button class="get-button gray pill" title="${T("Soft-remove: gone from the shelf, still here via its link (and the audit page)")}" onclick='adminAction(${JSON.stringify(slug)}, "unpublish")'>🙈 ${T("Hide from store")}</button>` : "",
+    isAdm && !a.published ? `<button class="get-button blue pill" title="${T("Put it back on the shelf")}" onclick='adminAction(${JSON.stringify(slug)}, "republish")'>↺ ${T("Republish")}</button>` : "",
+    isAdm ? `<button class="get-button gray pill dangerish" data-purge="${esc(a.slug)}">${T("Hard delete…")}</button>` : "",
+    ME?.ok && !a.is_owner ? flagBtn(a) : "",
+  ].filter(Boolean).join("");
   v.innerHTML = `
   <section class="p-hero" style="--heroTint:${tintBg}">
     <div class="p-hero-in">
@@ -370,15 +380,7 @@ async function viewApp(slug) {
     <div class="screens-list">${a.shots.map(s=>`<img src="${esc(shotUrl(s))}" alt="" loading="lazy">`).join("")}</div>` : ""}
 
   ${a.long_desc ? `<section class="p-col"><h2 style="font-size:20px;font-weight:650;letter-spacing:-.01em;margin-bottom:14px">${T("About This App")}</h2><p class="p-desc">${esc(a.long_desc)}</p></section>` : ""}
-
-  <div class="manage-bar">
-    ${canManage ? `<a class="get-button gray pill" href="#/edit/${esc(a.slug)}">✎ ${T("Edit listing")}</a>`:""}
-    ${isAdm && a.flagged ? `<button class="get-button blue pill" onclick='adminAction(${JSON.stringify(slug)}, "approve")'>${T("✓ Approve flagged report")}</button>` : ""}
-    ${isAdm && a.published ? `<button class="get-button gray pill" title="${T("Soft-remove: gone from the shelf, still here via its link (and the audit page)")}" onclick='adminAction(${JSON.stringify(slug)}, "unpublish")'>🙈 ${T("Hide from store")}</button>` : ""}
-    ${isAdm && !a.published ? `<button class="get-button blue pill" title="${T("Put it back on the shelf")}" onclick='adminAction(${JSON.stringify(slug)}, "republish")'>↺ ${T("Republish")}</button>` : ""}
-    ${isAdm ? `<button class="get-button gray pill dangerish" data-purge="${esc(a.slug)}">${T("Hard delete…")}</button>` : ""}
-    ${ME?.ok && !a.is_owner ? flagBtn(a) : ""}
-  </div>`;
+  ${manageBtns ? `<div class="manage-bar">${manageBtns}</div>` : ""}`;
   v.querySelectorAll("[data-withdraw]").forEach(bindWithdraw);
 }
 

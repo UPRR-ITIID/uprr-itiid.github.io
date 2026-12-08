@@ -294,27 +294,36 @@ function buildOS(d){   // which OS does this build target? 'both'/'other' = no l
   return "other";
 }
 function dlBlock(a){
-  const os = clientOS(), d = a.download || {};
+  const os = clientOS(), all = a.download || {};
+  const nested = !!(all.android || all.ios);          // Multi platform listings cache one entry per build
+  const want = os === "ios" ? "ios" : "android";
+  const key = nested ? (all[want] ? want : (all.ios ? "ios" : "android")) : null;
+  const d = nested ? (all[key] || {}) : all;
   if (d.found) {
-    const bOS = buildOS(d);
+    const bOS = key || buildOS(d);
     if (os !== "desktop" && bOS !== "other" && bOS !== os) {
       const need = bOS === "android" ? "Android" : "iOS";
       return `<div class="ph-btns"><button class="get-button gray pill" disabled>${T("Not available on")} ${os==="ios"?T("your Apple device"):T("this Android")} · ${need} ${T("only")}</button></div>`;
     }
+    const otherK = nested ? (key === "ios" ? "android" : "ios") : null;
+    const other = otherK && (all[otherK] || {}).found
+      ? `<div style="margin-top:8px"><a class="dim" style="font-size:13px" href="${esc(absUrl(all[otherK].url))}" target="_blank" rel="noopener nofollow">${key==="ios"?T("Android version"):T("iOS version")}</a></div>` : "";
     return `<div class="ph-btns">
-      <a class="get-button blue pill" href="${esc(absUrl(d.url))}" target="_blank" rel="noopener nofollow">${dlLabel(a)}</a>
-      <button class="get-button gray pill dl-sub" onclick="refreshDl('${esc(a.slug)}')">↻</button></div>`;
+      <a class="get-button blue pill" href="${esc(absUrl(d.url))}" target="_blank" rel="noopener nofollow">${dlLabel(a,d)}</a>
+      <button class="get-button gray pill dl-sub" onclick="refreshDl('${esc(a.slug)}')">↻</button></div>${other}`;
   }
-  if (Object.keys(d).length) {
+  if (Object.keys(all).length) {
     return `<div class="no-dl"><b>${T("No installable build found yet.")}</b><p>${esc(d.reason||"This repo has no release with an .apk/.ipa file.")}</p>
             <button class="get-button gray pill" onclick="refreshDl('${esc(a.slug)}')">${T("Check again")}</button></div>`;
   }
   return `<div class="no-dl"><b>${T("Finding your latest build…")}</b><p>${T("The download link appears as soon as GitHub has a release with an .apk or .ipa.")}</p>
           ${ME?.ok && (ME.admin||ME.myApps.includes(a.slug)) ? `<button class="get-button gray pill" onclick="refreshDl('${esc(a.slug)}')">${T("Check now")}</button>`:""}</div>`;
 }
-function dlLabel(a){
-  const d = a.download || {};
-  const label = /\.apk(\?|$)/i.test(d.filename||"") ? "APK" : (d.prerelease ? T("build (pre-release)") : T("download"));
+function dlLabel(a, d){
+  d = d || a.download || {};
+  const label = /\.apk(\?|$)/i.test(d.filename||"") ? "APK"
+              : /\.ipa(\?|$)/i.test(d.filename||"") ? "IPA"
+              : (d.prerelease ? T("build (pre-release)") : T("download"));
   return `${T("Get")} ${label}`;   // filename stays out of the button — long asset names break phone widths
 }
 
@@ -322,7 +331,7 @@ async function refreshDl(slug) {
   toast(T("Checking GitHub…"));
   try {
     const a = await api(`/api/apps/${encodeURIComponent(slug)}/refresh`, {method:"POST"});
-    if (a.download?.found) toast(`Found ${a.download.filename}`);
+    if (a.download?.found) toast(`Found ${a.download.filename || (a.download.ios && a.download.ios.filename) || (a.download.android && a.download.android.filename) || "a build"}`);
     else toast(String(a.download?.reason||"Nothing found yet — add an .apk/.ipa release asset to your repo."));
   } catch (e) { toast("!"+(e.message||e), 6000); }  const m = location.hash.match(/^#\/app\/([\w.-]+)$/);
   if (m && decodeURIComponent(m[1]) === slug) viewApp(slug); else router();

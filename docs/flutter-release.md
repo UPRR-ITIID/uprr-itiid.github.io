@@ -1,14 +1,13 @@
-# Flutter → Release con APK + IPA (flujo para todo el equipo)
+# Flutter → APK + IPA automático (UPRR App Store)
 
-Objetivo: cualquier integrante del equipo de Flutter, desde su propia máquina o desde GitHub,
-obtiene **`app-release.apk`** e **`.ipa`** sin configurar firmas a mano. La ruta recomendada es
-**GitHub Actions**: subes el repo, empujas un tag y los dos builds salen solos en Releases.
+**Todo es automático.** Haces `git push` a `main` y GitHub compila tu app, la renombra y publica una
+release con el **`.apk`** y el **`.ipa` sin firmar**. No creas tags, no abres releases a mano, no firmas
+nada. Configuras el workflow una vez en la vida y los siguientes pushes hacen lo mismo solos.
 
 ---
 
-## Opción A (recomendada): GitHub Actions — APK + IPA automáticos
+## 1. Sube tu proyecto Flutter a GitHub
 
-### 1. Sube tu proyecto a GitHub
 ```bash
 git init
 git add .
@@ -16,76 +15,91 @@ git commit -m "mi app flutter"
 git remote add origin https://github.com/TU-USUARIO/REPO.git
 git push -u origin main
 ```
-> El repo debe incluir la carpeta `ios/`. Si solo ves `android/`, corre `flutter create . --org com.tudominio` para generar las plataformas faltantes (no pisa tu código, sólo crea `ios/`, `macos/`, etc.).
 
-### 2. Agrega el workflow de release
+Sube todo el proyecto: la carpeta `android/` **y** la carpeta `ios/`.
 
-Descarga [`flutter-release.yml`](https://appstore.kizuna.home64.de/docs/flutter-release.yml) (link directo,
-se abre/descarga solo), y guárdalo en tu repo como **`.github/workflows/release.yml`**.
-Crea la carpeta si no existe. No hay que cambiar nada dentro del archivo: usa el nombre de tu repo
-y tu token automáticamente.
+> **¿Te falta `ios/`?** Corre `flutter create . --org com.tudominio` dentro del proyecto (no pisa tu
+> código, solo genera las plataformas) y vuelve a subir. Sin `ios/` no se puede construir el IPA.
 
-**Qué hace:** compila el APK en Linux y el IPA en macOS (el `.ipa` *exige* macOS + Xcode — por eso no
-se puede hacer desde Windows ni Linux), renombra ambos con el nombre de tu repo, y los adjunta a un
-GitHub Release. Al terminar tienes `TuApp.apk` y `TuApp.ipa` descargables en **Releases**.
+## 2. Instala el workflow (una sola vez)
 
-> ¿No puedes abrir ese link? Pídele a tu instructor el archivo `flutter-release.yml` — es el mismo
-> contenido, se guarda igual en `.github/workflows/release.yml`.
+Descarga [`flutter-release.yml`](https://appstore.kizuna.home64.de/docs/flutter-release.yml) y guárdalo en tu repo como:
 
-### 3. Publica el release
-```bash
-git add .github/workflows/release.yml
-git commit -m "ci: release apk+ipa"
-git push
-git tag v1.0.0
-git push origin v1.0.0
 ```
-En ~15–20 min entra a **GitHub → tu repo → Releases** y descarga el `.apk` y el `.ipa`.
-Ese es el link que pegas en la entrega del store (y el que el prefill del UPRR App Store usa para
-detectar plataformas).
+.github/workflows/release.yml
+```
 
-### 4. Cómo se ve bien en la tienda
-- Sube **8 imágenes numeradas** a la raíz del repo: `imagen1.png` … `imagen8.png` (capturas reales de la app).
-- Un icono en la raíz llamado `icon.png`.
-- El `README.md` con prosa real (qué hace, por qué, cómo se usa): el store lo convierte automáticamente
-  en descripción corta + "Acerca de". Evita solo badges/links.
+Crea las carpetas si no existen (`mkdir -p .github/workflows`). **No le cambies nada por dentro**: toma el
+nombre de tu app del `pubspec.yaml` y la autorización del propio repositorio, así que nadie mete
+contraseñas ni certificados.
+
+> ¿No puedes abrir ese link? Pídele el archivo a tu instructor — es idéntico y se guarda igual en
+> `.github/workflows/release.yml`.
+
+## 3. Push a `main` → listo
+
+```bash
+git add . && git commit -m "build" && git push
+```
+
+En **Actions** ves el build: dos jobs en paralelo (Android en Linux, iOS en macOS — un `.ipa` solo se
+compila en macOS/Xcode, por eso no depende de tu computadora). Cuando termine en verde entra a
+**Releases**: ahí está tu `TuApp.apk` y `TuApp-unsigned.ipa`. Eso es todo.
+
+Cada push reemplaza la release anterior (tag fijo `build`), así el link de descarga siempre apunta a tu
+versión más reciente.
 
 ---
 
-## Opción B: builds locales (si prefieres tu propia máquina)
+## Cómo se nombran los archivos
 
-**Android (funciona en Linux / Windows / macOS):**
-```bash
-flutter pub get
-flutter build apk --release
-# salida: build/app/outputs/flutter-apk/app-release.apk
-```
-APK sin firma de release se instala igual; si piden firmado, genera un keystore:
-```bash
-keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -alias upload \
-  -validity 10000 -keysize 2048        # te pedirá storepass/keypass; NO los subas al repo
-flutter build apk --release --obfuscate --split-debug-info=debug-info
-```
+| Archivo | De dónde sale el nombre | Ejemplo |
+|---|---|---|
+| `.apk` | campo `name:` de tu `pubspec.yaml` | `pet_find.apk` |
+| `.ipa` (sin firmar) | igual, con sufijo `-unsigned` | `pet_find-unsigned.ipa` |
 
-**iOS / iPadOS (requiere macOS + Xcode — no se puede en Windows/Linux):**
-```bash
-cd ios && pod install --repo-update && cd ..
-flutter build ipa --release          # necesita firma (certificados Apple Developer) o --no-codesign
-# salida: build/ios/ipa/<TuApp>.ipa  (si sale .xcarchive, usa: xcodebuild -exportArchive …)
-```
-Sin cuenta de desarrollador paga: `flutter build ipa --release --no-codesign` y luego instala con
-AltStore / Sideloadly, o súbelo a la tienda como entrega académica.
+Si el `pubspec.yaml` no tiene `name:`, se usa el nombre del repositorio. Que sea siempre el mismo nombre
+es lo que permite que la tienda muestre **un solo botón de descarga** que siempre traiga lo último.
+
+> **`.ipa` sin firmar:** se compila con `--no-codesign`, o sea sin certificado de Apple. Se instala con
+> AltStore o Sideloadly (gratis). Para entregar en clase es suficiente y nadie necesita una cuenta de
+> desarrollador de 99 USD/año.
 
 ---
 
-## Reglas rápidas (para no perder tiempo)
-| Síntoma | Causa / arreglo |
+## Para que tu app se vea bien en la UPRR App Store
+
+Sube a la **raíz** de tu repo:
+
+- `icon.png` — el icono de la app (la primera imagen también sirve como portada).
+- `imagen1.png`, `imagen2.png` … hasta 8 capturas reales, numeradas.
+- Un `README.md` en prosa contando qué hace tu app y cómo se usa. **Sin `<img>`** ni filas de badges: la
+  tienda limpia el texto desde el README para armar la descripción corta y "Acerca de"; si solo hay
+  imágenes o enlaces, la ficha queda vacía.
+
+Cuando publiques tu listing en la tienda, pega el link de tu repo: la descripción se rellena sola desde tu
+README y las imágenes se importan solas. No tienes que escribir metadata a mano.
+
+---
+
+## Si algo sale mal
+
+| Síntoma | Arreglo |
 |---|---|
-| "No ios/ folder" | `flutter create . --org com.tudominio` para regenerar plataformas |
-| Pods fallan en CI | agrega `run: cd ios && pod install --repo-update` antes del build (ya está en el workflow) |
-| El tag no dispara el workflow | el tag debe empezar con `v` (`v1.0.0`) y haberse pusheado: `git push origin v1.0.0` |
-| `.ipa` vacío / firma inválida | usa `--no-codesign` para entregas académicas, o configura certificados en Apple Developer |
-| La app se ve distinta en cada plataforma | misma versión de Flutter local y CI (`flutter --version`); fija la versión en el workflow |
+| El job iOS falla con "no `ios/` directory" | `flutter create . --org com.tudominio` y sube la carpeta `ios/` |
+| Falla en `pod install` | borra `ios/Podfile.lock`, corre `cd ios && pod install` local, sube el cambio |
+| El workflow no arranca al hacer push | el archivo debe estar en `.github/workflows/release.yml` (no en la raíz), y el push debe ir a `main` o `master` |
+| Solo aparece el `.apk`, con "iOS build pending" | abre Actions → job **ios** y pega el error; suele ser un plugin iOS sin soporte o falta de `ios/` |
+| Tu build local y el del CI salen distintos | usa la misma versión de Flutter que el workflow (`3.24.0`) |
 
-**Entregable mínimo por equipo:** un `.apk` + un `.ipa` en Releases (o adjuntos), 8 capturas numeradas,
-`icon.png`, y README con prosa. Con eso la app pasa revisión del instructor y se publica en el store.
+---
+
+## Entregable mínimo por persona
+
+1. Repo con `.github/workflows/release.yml`.
+2. Un push a `main` en verde que genere una release con **`.apk` + `.ipa`**.
+3. `icon.png` + hasta 8 capturas numeradas en la raíz del repo.
+4. README en prosa (qué hace, cómo se usa) sin `<img>`.
+
+Con eso ya puedes publicar tu listing: la metadata y las imágenes se completan solas desde el repo. Dudas →
+pásale el link de tu repo al instructor y se revisa en la App Store.

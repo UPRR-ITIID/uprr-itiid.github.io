@@ -1,0 +1,61 @@
+name: Release APK + IPA
+
+# Dispara el build al empujar un tag tipo v1.0.0 (o a mano desde la pestana Actions).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "3.24.0", cache: true }
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - name: Rename APK
+        run: |
+          NAME="${GITHUB_REPOSITORY##*/}"
+          cp build/app/outputs/flutter-apk/app-release.apk "$NAME.apk"
+      - uses: actions/upload-artifact@v4
+        with: { name: android-apk, path: "*.apk" }
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "3.24.0", cache: true }
+      - run: flutter pub get
+      - run: cd ios && pod install --repo-update
+      # --no-codesign: entrega academica sin certificados de Apple (instala con AltStore/Sideloadly).
+      # Con cuenta de desarrollador, quita --no-codesign y usa --export-method app-store.
+      - run: flutter build ipa --release --no-codesign
+      - name: Rename IPA
+        run: |
+          NAME="${GITHUB_REPOSITORY##*/}"
+          find build/ios/ipa -name "*.ipa" -exec cp {} "$NAME.ipa" \;
+      - uses: actions/upload-artifact@v4
+        with: { name: ios-ipa, path: "*.ipa" }
+
+  release:
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist }
+      - name: Attach APK + IPA to the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NAME="${GITHUB_REPOSITORY##*/}"
+          # tag push -> el nombre del tag; ejecucion manual -> etiqueta por fecha/run
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then TAG="$GITHUB_REF_NAME"; else TAG="v$(date +%Y%m%d)-run$GITHUB_RUN_NUMBER"; fi
+          mkdir -p out
+          find dist \( -name "*.apk" -o -name "*.ipa" \) -exec cp {} out/ \;
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "APK + IPA automaticos ($NAME)"
+          gh release upload "$TAG" out/* --clobber

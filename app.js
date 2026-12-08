@@ -96,9 +96,11 @@ function renderShell() {
   const su = sb.querySelector("#suLink");
   if (su) su.onclick = e => { e.preventDefault(); openProfile(); };
 
-  // top-right controls
+  // top-right controls — guests get a sign-in button (iOS Safari can drop the session cookie;
+  // without this there was no way back into the account, and the Admin tab vanished with it)
   $("#tbRight").innerHTML = ME?.ok
-    ? `<button class="get-button gray" onclick="logout()">${T("Sign out")}</button>` : "";
+    ? `<button class="get-button gray" onclick="logout()">${T("Sign out")}</button>`
+    : `<button class="get-button blue" onclick="openAuth('login')">${T("Sign in")}</button>`;
 }
 
 async function logout() { try { await api("/api/logout", {method:"POST"}); } catch {} try { localStorage.removeItem("asid"); } catch {} ME=null; renderShell(); location.hash = "#/"; router(); }
@@ -197,7 +199,7 @@ function iconHtml(app, size=84) {
 function _iconFbSwap(key, img) { const h = _iconFb[key]; if (h && img && img.parentNode) img.outerHTML = h; }
 window._iconFbSwap = _iconFbSwap;
 
-function verChip(a) { return a?.verified === "verified" ? `<span class="badge ok" title="GitHub confirms the publisher owns this repository.">✓ Verified</span>` : ""; }
+function verChip(a) { return a?.verified === "verified" ? `<span class="badge ok" title="${T("Instructor-reviewed: the publisher's GitHub account matches this repository's owner.")}">✓ ${T("Verified")}</span>` : ""; }
 
 // ---------------- store (Today feed: editorial card + shelves)
 async function fetchApps(){ try { const r = await api("/api/apps"); return r.apps||[]; } catch(e){ return []; } }
@@ -221,7 +223,8 @@ function seeAllBtn(n, href) {
 }
 
 function todayCard(a, i=0) {
-  const img = a.shots?.[0] ? `background-image:url('${esc(absUrl(a.shots[0]))}')` : "";
+  const art = a.shots?.[0] || a.icon_path || ((a.icons||[]).length ? absUrl(String(a.icons[a.icons.length-1][1])) : "");
+  const img = art ? `background-image:url('${esc(absUrl(art))}')` : "";
   return `<a class="td-card" style="--cardGrad:${tint(a.slug,i)};${img}" href="#/app/${encodeURIComponent(a.slug)}">
     <span class="td-in">
       <span class="eyebrow">${PF[a.platform]||esc(a.platform)}</span>
@@ -349,6 +352,7 @@ async function viewApp(slug) {
         </div>
       </div>
       <p class="ph-meta" style="margin-top:${a.repo_url? "10px":"18px"};max-width:560px">${esc(a.short_desc)||""}</p>
+      ${(a.platform==="both" && a.download?.found && !a.download.ios) ? `<div class="no-dl" style="margin-bottom:14px"><b>${T("iOS build pending.")}</b><p>${T("Only the Android build is published so far — it appears below once an .ipa release asset exists on GitHub.")}</p></div>` : ""}
       ${dlBlock(a)}
     </div>
   </section>

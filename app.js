@@ -47,7 +47,7 @@ function toast(msg, ms=3800) {
 }
 
 // ---------------- auth state + shell
-const PF = {android:"Android", ios:"iOS", both:"Cross-platform"};
+const PF = {android:"Android", ios:"iOS", both:"Multi platform"};
 const GRAD = ["#4a5b8c","#3d6e5a","#7a4a8c","#8c5a4a","#2f6f8c","#5a4f9c","#7c3f5e","#3f7a44"];
 function tint(seed, i=0){ const s=String(seed||""); let h=i; for(const c of s) h=(h*13+c.charCodeAt(0))%997; return GRAD[h % GRAD.length]; }
 
@@ -523,9 +523,54 @@ async function viewEdit(slug) {
   renderForm(a, draftShots);
 }
 
+// ---------------- repo intelligence: framework lock + release-asset name check
+// The server detects Expo / React Native / Flutter repos and reports which release assets the
+// latest tag carries. Forms use it to (a) lock the platform picker to Multi-platform for those
+// frameworks and (b) explain, before submitting, when no build is named after the app.
+let fwLocked = false;                       // true once repo-check says "must be multi-platform"
 function pfOptions(sel) {
-  const o = p => `<option value="${p}" ${sel===p?"selected":""}>${PF[p]}</option>`;
+  const o = p => `<option value="${p}" ${sel===p?"selected":""} ${fwLocked && p!=="both" ? "disabled" : ""}>${PF[p]}</option>`;
   return `${o("android")}${o("ios")}${o("both")}`;
+}
+
+async function repoCheck(repoUrl, appName, platform) {
+  const u = new URLSearchParams({repo_url: repoUrl || ""});
+  if (appName) u.set("app_name", appName);
+  if (platform) u.set("platform", platform);
+  return await api(`/api/repo-check?${u.toString()}`);
+}
+
+function applyFrameworkLock(form, info) {
+  const note = form?.querySelector("#fwNote");
+  fwLocked = !!(info && info.locked_to_multiplatform);
+  if (!form || !note) return;
+  const sel = form.querySelector('[name=platform]');
+  if (sel && fwLocked) {
+    [...sel.options].forEach(o => { o.disabled = o.value !== "both"; });
+    sel.value = "both";
+    note.innerHTML = `🔒 ${T("This looks like a")} <b>${esc(info.framework)}</b> ${T("project")} (${esc(info.evidence)}) — ${T("it builds for Android and iOS together, so the listing is locked to")} <b>${T("Multi platform")}</b>.`;
+    note.classList.remove("hidden");
+  } else {
+    if (sel) [...sel.options].forEach(o => { o.disabled = false; });
+    note.textContent = ""; note.classList.add("hidden");
+  }
+}
+
+function wireRepoChecks(form, nameInputSel, platformSelName) {
+  const repoInp = form?.querySelector('[name=repo_url]');
+  if (!repoInp) return;
+  let t = null;
+  const run = async () => {
+    const url = (repoInp.value || "").trim();
+    if (!/^https?:\/\/(www\.)?github\.com\/[\w.-]+\/[\w.-]+/.test(url)) return;
+    try {
+      const appName = nameInputSel ? (form.querySelector(nameInputSel)?.value || "") : "";
+      const platSel = platformSelName ? form.querySelector(platformSelName) : null;
+      applyFrameworkLock(form, await repoCheck(url, appName, platSel?.value || ""));
+    } catch { /* offline / private repo — stay quiet */ }
+  };
+  repoInp.addEventListener("input", () => { clearTimeout(t); t = setTimeout(run, 600); });
+  repoInp.addEventListener("blur", run);
 }
 
 function renderForm(app, shots) {
@@ -550,6 +595,7 @@ function renderForm(app, shots) {
             <span class="dim sub-2">${T("letters, numbers and dashes — becomes the page #/app/&lt;id&gt;")}</span></label>`}
 
          <label>${T("Platform")} *<select name="platform">${pfOptions(app?.platform||"android")}</select></label>
+         <div id="fwNote" class="hidden" style="margin-top:8px;font-size:12.5px;line-height:1.4;padding:8px 10px;border-radius:9px;background:rgba(255,214,10,.16);border:1px solid rgba(255,193,7,.45)"></div>
 
          <label>${T("Short description")} * <span class="dim">(shown on the shelf)</span>
            <input name="short_desc" required maxlength="200" value="${val("short_desc")}" placeholder="${T("One good sentence about your app.")}"><span class="dim sub-2">${T("≤ 200 characters")}</span></label>
@@ -604,6 +650,9 @@ function renderForm(app, shots) {
   // ownership strip (edit view): does the repo really belong to this publisher?
   const ownBox = v.querySelector("#ownStatus");
   if (app && app.repo_url && ownBox) renderOwnStatus(ownBox, app);
+
+  // framework + release-asset intelligence for the platform picker
+  wireRepoChecks(v.querySelector("#editForm"), '[name=name]', '[name=platform]');
 }
 
 function renderOwnStatus(box, app) {
@@ -751,8 +800,10 @@ async function viewSubmit() {
           <select name="platform" style="padding:9px 12px;border:none;background:var(--quinary);border-radius:9px">
             <option value="android">${T("Android (.apk)")}</option>
             <option value="ios">${T("iOS (.ipa)")}</option>
+            <option value="both">${T("Multi platform (.apk + .ipa)")}</option>
           </select>
         </div>
+        <div id="fwNote" class="hidden" style="font-size:12.5px;line-height:1.4;padding:8px 10px;border-radius:9px;background:rgba(255,214,10,.16);border:1px solid rgba(255,193,7,.45)"></div>
         <button type="submit" class="get-button blue pill" style="justify-self:start">${T("Submit for review →")}</button>
       </form>
       <div id="subResult"></div>
@@ -775,6 +826,8 @@ async function viewSubmit() {
     } catch (err) { $(`#subResult`).innerHTML = `<p class="dim err" style="margin-top:12px">${esc(String(err.message||err))}</p>`; }
     finally { btn.disabled = false; }
   });
+  fwLocked = false;   // fresh view — framework lock is re-evaluated by repo-check below
+  wireRepoChecks($("#subForm"), '[name=app_name]', '[name=platform]');
   loadMySubs();
 }
 

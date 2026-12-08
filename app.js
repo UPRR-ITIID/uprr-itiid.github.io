@@ -176,13 +176,26 @@ function guard(fn) { if (ME?.ok) return fn(); openAuth("login"); setTimeout(()=>
 const AVATARS = ["#c9d8ff,#a4bff7","#ffe3c9,#f6b26a","#d4f0d4,#8fd08f","#e8dcff,#bfa9f5","#ffd6de,#f59aab"];
 function avatar(name, size=36){ const s=(name||"?"); let h=0; for(const c of s)h=(h*13+c.charCodeAt(0))%997; const g=AVATARS[h % AVATARS.length].split(","); return `<span style="width:${size}px;height:${size}px;border-radius:50%;background:linear-gradient(160deg,${g[0]},${g[1]});display:inline-grid;place-items:center;font-weight:650;color:#2c3a5e;font-size:${Math.round(size*0.4)}px">${esc(s[0]?.toUpperCase()||"?")}</span>`; }
 
+const _iconFb = {};          // keyed index -> pre-rendered letter-tile HTML (onerror swap)
+let _fbn = 0;
+
 function iconHtml(app, size=84) {
   const n = String(size);
   const s = /^[\d.]+$/.test(n) ? `width:${n}px;height:${n}px` : `width:${n};height:${n}`;
-  return app.icon_path
-    ? `<img class="app-icon" style="${s}" src="${esc(absUrl(app.icon_path))}" alt="">`
-    : `<div class="app-icon ph" style="${s};background:linear-gradient(150deg,${tint(app.slug)},color-mix(in srgb,${tint(app.slug)},#26304d 55%))">${esc((app.name||"?")[0].toUpperCase())}</div>`;
+  if (app.icon_path) return `<img class="app-icon" style="${s}" src="${esc(absUrl(app.icon_path))}" alt="">`;
+  const letter = `<div class="app-icon ph" style="${s};background:linear-gradient(150deg,${tint(app.slug)},color-mix(in srgb,${tint(app.slug)},#26304d 55%))">${esc((app.name||"?")[0].toUpperCase())}</div>`;
+  const m = String(app.repo_url || "").match(/github\.com\/([\w.-]+)\/([\w.-]+)/);
+  if (m && window.__API__ !== undefined) {
+    // No uploaded icon: try the repo's GitHub social-preview image via the API proxy.
+    const key = _fbn++;
+    _iconFb[key] = letter;
+    return `<img class="app-icon" style="${s}" src="${esc(window.__API__)}/ghimg/${esc(m[1])}/${esc(m[2].replace(/\.git$/, ""))}?v=${esc(app.updated_at || "")}" alt="" onerror="_iconFbSwap(${key},this)">`;
+  }
+  return letter;
 }
+
+function _iconFbSwap(key, img) { const h = _iconFb[key]; if (h && img && img.parentNode) img.outerHTML = h; }
+window._iconFbSwap = _iconFbSwap;
 
 function verChip(a) { return a?.verified === "verified" ? `<span class="badge ok" title="GitHub confirms the publisher owns this repository.">✓ Verified</span>` : ""; }
 

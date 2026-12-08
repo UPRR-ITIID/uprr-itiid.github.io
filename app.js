@@ -218,12 +218,14 @@ function shelf(title, itemsHtml, seeHref) {
     <div class="sh-list">${itemsHtml}</div></section>`;
 }
 
+function shotUrl(s){ return absUrl(typeof s === "string" ? s : (s && (s.path || s.url)) || ""); }   // API returns shot objects; tolerate plain paths too
+
 function seeAllBtn(n, href) {
   return `<div class="see-all-row"><a class="get-button gray pill" href="${href}">${T("See All")}${n>0?` (${n})`:""}</a></div>`;
 }
 
 function todayCard(a, i=0) {
-  const art = a.shots?.[0] || a.icon_path || ((a.icons||[]).length ? absUrl(String(a.icons[a.icons.length-1][1])) : "");
+  const art = shotUrl((a.shots||[])[0]) || a.icon_path || ((a.icons||[]).length ? absUrl(String(a.icons[a.icons.length-1][1])) : "");
   const img = art ? `background-image:url('${esc(absUrl(art))}')` : "";
   return `<a class="td-card" style="--cardGrad:${tint(a.slug,i)};${img}" href="#/app/${encodeURIComponent(a.slug)}">
     <span class="td-in">
@@ -365,7 +367,7 @@ async function viewApp(slug) {
   </div>
 
   ${a.shots.length ? `<section class="shots-title-row"><h2 style="font-size:22px;font-weight:600;letter-spacing:-.02em">${T("Screenshots")}</h2></section>
-    <div class="screens-list">${a.shots.map(s=>`<img src="${esc(absUrl(s))}" alt="" loading="lazy">`).join("")}</div>` : ""}
+    <div class="screens-list">${a.shots.map(s=>`<img src="${esc(shotUrl(s))}" alt="" loading="lazy">`).join("")}</div>` : ""}
 
   ${a.long_desc ? `<section class="p-col"><h2 style="font-size:20px;font-weight:650;letter-spacing:-.01em;margin-bottom:14px">${T("About This App")}</h2><p class="p-desc">${esc(a.long_desc)}</p></section>` : ""}
 
@@ -794,7 +796,7 @@ function renderShots() {
   const box = $("#shotList"); if (!box) return;
   if (!draftShots.length) { box.innerHTML=`<p class="dim" style="width:100%">No screenshots yet — captures of your app in action sell it best.</p>`; return; }
   box.innerHTML = draftShots.map((s,i)=>`<figure class="shot-tile">
-     <img src="${esc(absUrl(s))}" alt="">
+     <img src="${esc(shotUrl(s))}" alt="">
      <figcaption class="shotbtns">
        <button type="button" ${i===0?"disabled":""} onclick="shotOp(${i},'up')" title="Move left">‹</button>
        <button type="button" ${i===draftShots.length-1?"disabled":""} onclick="shotOp(${i},'down')" title="Move right">›</button>

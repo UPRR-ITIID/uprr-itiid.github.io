@@ -16,6 +16,8 @@
     "Sign In": "Iniciar sesión",
     "Sign out": "Cerrar sesión",
     "iOS build pending.": "Build de iOS pendiente.",
+    "Incomplete build": "Compilación incompleta",
+    "Multi platform listing missing a required build — grading flag, not shown to students": "Listado Multi platform sin una compilación requerida — marca interna de evaluación, no se muestra a los estudiantes",
     "Only the Android build is published so far — it appears below once an .ipa release asset exists on GitHub.": "Por ahora solo se ha publicado la build de Android; aparecerá abajo en cuanto exista un .ipa en los releases de GitHub.",
     "Instructor-reviewed: the publisher's GitHub account matches this repository's owner.": "Revisado por el instructor: la cuenta de GitHub del publicador coincide con el dueño del repositorio.",
     "Create Account": "Crear cuenta",

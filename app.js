@@ -350,6 +350,7 @@ async function viewApp(slug) {
     isAdm && !a.published ? `<button class="get-button blue pill" title="${T("Put it back on the shelf")}" onclick='adminAction(${JSON.stringify(slug)}, "republish")'>↺ ${T("Republish")}</button>` : "",
     isAdm ? `<button class="get-button gray pill dangerish" data-purge="${esc(a.slug)}">${T("Hard delete…")}</button>` : "",
     ME?.ok && !a.is_owner ? flagBtn(a) : "",
+    isAdm && (a.missing_builds||[]).length ? `<span class="dim" style="font-size:13px;font-weight:650;color:#b26b00" title="${T("Multi platform listing missing a required build — grading flag, not shown to students")}">⚠ ${T("Incomplete build")}: ${(a.missing_builds||[]).map(m=>m==="ios"?".ipa":".apk").join(" & ")}</span>` : "",
   ].filter(Boolean).join("");
   v.innerHTML = `
   <section class="p-hero" style="--heroTint:${tintBg}">
@@ -364,7 +365,7 @@ async function viewApp(slug) {
         </div>
       </div>
       <p class="ph-meta" style="margin-top:${a.repo_url? "10px":"18px"};max-width:560px">${esc(a.short_desc)||""}</p>
-      ${(a.platform==="both" && a.download?.found && !a.download.ios) ? `<div class="no-dl" style="margin-bottom:14px"><b>${T("iOS build pending.")}</b><p>${T("Only the Android build is published so far — it appears below once an .ipa release asset exists on GitHub.")}</p></div>` : ""}
+      ${(a.missing_builds||[]).includes("ios") ? `<div class="no-dl" style="margin-bottom:14px"><b>${T("iOS build pending.")}</b><p>${T("Only the Android build is published so far — it appears below once an .ipa release asset exists on GitHub.")}</p></div>` : ""}
       ${dlBlock(a)}
     </div>
   </section>
@@ -451,7 +452,7 @@ async function viewAdmin() {
         ${subs.map(s=>`<tr>
           <td>${esc(s.app_name||s.app_slug)}${s.student_full_name?` · ${esc(s.student_full_name)}`:""}${s.student_email?`<br><span class="dim" style="font-size:12px">${esc(s.student_email)}</span>`:""}</td>
           <td class="mono dim" style="font-size:12.5px;max-width:200px;overflow:hidden;text-overflow:ellipsis"><a href="${esc(s.repo_url)}" target="_blank" rel="noopener">${esc((s.repo_url||"").replace(/^https?:\/\/github\.com\//,""))}</a>${s.source==="classroom"?`<br><span class="dim" style="font-size:11.5px">${T("via Classroom")}</span>`:""}</td>
-          <td><b>${esc(s.status)}</b>${s.app_slug?` · <a href="#/app/${encodeURIComponent(s.app_slug)}">${esc(s.app_slug)}</a>`:""}${s.note?`<br><span class="dim" style="font-size:12px;max-width:260px;display:inline-block">${esc(s.note)}</span>`:""}</td>
+          <td><b>${esc(s.status)}</b>${(s.missing_builds||[]).length?` <span style="font-size:12px;font-weight:650;color:#b26b00" title="${T("Multi platform listing missing a required build — grading flag, not shown to students")}">⚠ ${T("Incomplete build")}: ${(s.missing_builds||[]).map(m=>m==="ios"?".ipa":".apk").join(" & ")}</span>`:""}${s.app_slug?` · <a href="#/app/${encodeURIComponent(s.app_slug)}">${esc(s.app_slug)}</a>`:""}${s.note?`<br><span class="dim" style="font-size:12px;max-width:260px;display:inline-block">${esc(s.note)}</span>`:""}</td>
           <td style="white-space:nowrap">${s.status==="pending"?`<button type="button" class="get-button blue pill" style="padding:5px 13px" onclick="subAction(${Number(s.id)},'approve')">${T("✓ Approve")}</button> <button type="button" class="get-button gray pill" style="padding:5px 13px" onclick="subAction(${Number(s.id)},'reject')">${T("✕ Reject")}</button>`:""}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="dim">${T("No submissions yet.")}</p>`}
     </section>

@@ -20,6 +20,10 @@ function absUrl(u){ return (!u || /^(https?:|data:|blob:)/i.test(String(u))) ? u
 
 async function api(path, opts={}) {
   const headers = Object.assign({}, opts.headers||{});
+  // iOS Safari drops cross-site cookies on the split Pages->Fly deployment:
+  // send the session both ways — cookie (if allowed) AND bearer token.
+  const tok = (() => { try { return localStorage.getItem("asid") || ""; } catch { return ""; } })();
+  if (tok && !headers["Authorization"]) headers["Authorization"] = "Bearer " + tok;
   let body;
   if (opts.form) {
     body = opts.form;                       // FormData — browser sets multipart boundary
@@ -27,7 +31,7 @@ async function api(path, opts={}) {
     body = JSON.stringify(opts.json ?? {});
     headers["Content-Type"] = "application/json";
   }
-  const res = await fetch(API_BASE + path, Object.assign({}, opts, {headers, body}));
+  const res = await fetch(API_BASE + path, Object.assign({credentials: "include"}, opts, {headers, body}));
   let data; try { data = await res.json(); } catch { data = {}; }
   if (!res.ok) throw new Error(data.detail || `${res.status} ${res.statusText}`);
   return data;
@@ -97,7 +101,7 @@ function renderShell() {
     ? `<button class="get-button gray" onclick="logout()">${T("Sign out")}</button>` : "";
 }
 
-async function logout() { try { await api("/api/logout", {method:"POST"}); } catch {} ME=null; renderShell(); location.hash = "#/"; router(); }
+async function logout() { try { await api("/api/logout", {method:"POST"}); } catch {} try { localStorage.removeItem("asid"); } catch {} ME=null; renderShell(); location.hash = "#/"; router(); }
 
 function openAuth(tab) { $("#authOverlay").classList.add("on"); setAuthTab(tab||"login"); authMsg(""); }
 function closeAuth() { $("#authOverlay").classList.remove("on"); }
@@ -113,7 +117,8 @@ function authMsg(m, err=true) { const el=$("#authMsg"); if (el){el.textContent=m
 async function doLogin(e) {
   e.preventDefault();
   try {
-    await api("/api/login", {method:"POST", json: Object.fromEntries(new FormData(e.target))});
+    const r = await api("/api/login", {method:"POST", json: Object.fromEntries(new FormData(e.target))});
+    if (r?.token) { try { localStorage.setItem("asid", r.token); } catch {} }
     closeAuth(); toast(`Welcome back!`); await loadMe(); router();
   } catch (err) { authMsg(String(err.message||err)); }
 }
@@ -121,6 +126,7 @@ async function doRegister(e) {
   e.preventDefault();
   try {
     const r = await api("/api/register", {method:"POST", json: Object.fromEntries(new FormData(e.target))});
+    if (r?.token) { try { localStorage.setItem("asid", r.token); } catch {} }
     closeAuth(); toast(`Account created — welcome ${r.name}!`); await loadMe(); router();
   } catch (err) { authMsg(String(err.message||err)); }
 }

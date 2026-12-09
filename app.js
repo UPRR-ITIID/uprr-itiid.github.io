@@ -361,6 +361,7 @@ async function viewApp(slug) {
   // otherwise logged-out visitors got an empty yellow band at the bottom of every app page.
   const manageBtns = [
     canManage ? `<a class="get-button gray pill" href="#/edit/${esc(a.slug)}">✎ ${T("Edit listing")}</a>` : "",
+    canManage ? `<button class="get-button gray pill" title="${T("Pull this listing's link, icon, screenshots and build again from GitHub")}" onclick='refreshFromRepo(${JSON.stringify(slug)})'>↻ ${T("Re-fetch from GitHub")}</button>` : "",
     canManage && !a.published ? `<button class="get-button blue pill" title="${T("Re-check your repo against the assignment rules and put this back in the review queue")}" onclick='resubmitListing(${JSON.stringify(slug)})'>↻ ${T("Resubmit for review")}</button>` : "",
     isAdm && a.flagged ? `<button class="get-button blue pill" onclick='adminAction(${JSON.stringify(slug)}, "approve")'>${T("✓ Approve flagged report")}</button>` : "",
     isAdm && a.published ? `<button class="get-button gray pill" title="${T("Soft-remove: gone from the shelf, still here via its link (and the audit page)")}" onclick='adminAction(${JSON.stringify(slug)}, "unpublish")'>🙈 ${T("Hide from store")}</button>` : "",
@@ -678,14 +679,22 @@ function applyFrameworkLock(form, info) {
 function wireRepoChecks(form, nameInputSel, platformSelName) {
   const repoInp = form?.querySelector('[name=repo_url]');
   if (!repoInp) return;
+  // Rewrite the field to the canonical link the moment they tab away — pasted /releases/latest,
+  // /tree/main, a bare owner/repo or a git@ URL all become https://github.com/<owner>/<repo>.
+  repoInp.addEventListener("blur", () => {
+    const fixed = normRepo(repoInp.value);
+    if (fixed && fixed !== repoInp.value.trim()) repoInp.value = fixed;
+  });
   let t = null;
   const run = async () => {
-    const url = (repoInp.value || "").trim();
-    if (!/^https?:\/\/(www\.)?github\.com\/[\w.-]+\/[\w.-]+/.test(url)) return;
+    const url = normRepo(repoInp.value);
+    if (!url) return;
     try {
       const appName = nameInputSel ? (form.querySelector(nameInputSel)?.value || "") : "";
       const platSel = platformSelName ? form.querySelector(platformSelName) : null;
-      applyFrameworkLock(form, await repoCheck(url, appName, platSel?.value || ""));
+      const info = await repoCheck(url, appName, platSel?.value || "");
+      if (info && info.repo_url && info.repo_url !== repoInp.value.trim()) repoInp.value = info.repo_url;
+      applyFrameworkLock(form, info);
     } catch { /* offline / private repo — stay quiet */ }
   };
   repoInp.addEventListener("input", () => { clearTimeout(t); t = setTimeout(run, 600); });
@@ -818,9 +827,44 @@ function pickIcon(inp) {
   setIconPreview(pendingIcon ? URL.createObjectURL(pendingIcon) : "", (pendingIcon ? "" : nameF) || "?");
 }
 
+// Any GitHub reference a student pastes -> the canonical repo link (mirror of the server's normalizer).
+// 'user/repo', 'github.com/user/repo/releases/latest', 'git@github.com:user/repo.git', '.../tree/main' …
+function normRepo(raw) {
+  let s = String(raw || "").trim().replace(/^[<"'`]+|[>"'`]+$/g, "").replace(/\s+/g, "").replace(/\\/g, "/");
+  if (!s) return "";
+  const host = /(^|[/@])github\.com[:/]/i.test(s) || /^(https?:\/\/)?(www\.)?github\.com\//i.test(s);
+  if (host) s = s.replace(/^[a-z]+:\/\//i, "").replace(/^(.*@)?(www\.)?github\.com[:/]+/i, "");
+  s = s.split(/[?#]/)[0].replace(/^\/+|\/+$/g, "");
+  const parts = s.split("/").filter(Boolean);
+  if (parts.length < 2) return "";
+  const owner = parts[0], repo = parts[1].replace(/\.git$/i, "");
+  if (!/^[A-Za-z0-9][\w.-]{0,38}$/.test(owner) || !/^[A-Za-z0-9][\w.-]{0,99}$/.test(repo)) return "";
+  return `https://github.com/${owner}/${repo}`;
+}
+
 function validRepoUrl(u) {
-  try { const x = new URL(u); return /^https?:$/.test(x.protocol) && /^[a-z0-9.-]*github\.com$/i.test(x.hostname.replace(/^www\./,"")); }
-  catch { return false; }
+  return !!normRepo(u);
+}
+
+// '↻ Re-fetch from GitHub' — pull the listing's data again (link fixed, art + copy refreshed, build re-resolved)
+async function refreshFromRepo(slug) {
+  const btn = event && event.target; if (btn) btn.disabled = true;
+  toast(T("Re-fetching from GitHub…"), 2500);
+  try {
+    const r = await api(`/api/apps/${encodeURIComponent(slug)}/refresh`, {method:"POST", json:{}});
+    const f = r.refresh || {};
+    const bits = [];
+    if ((f.changed||[]).includes("repo_url")) bits.push(T("repo link fixed"));
+    if (f.shots) bits.push(`${f.shots} ${T("screenshots")}`);
+    if (f.icon) bits.push(T("icon"));
+    if (f.text) bits.push(T("description"));
+    const dl = r.download && (r.download.url || (r.download.android && r.download.android.url));
+    toast(bits.length ? `✓ ${T("Refreshed:")} ${bits.join(" · ")}`
+                      : `✓ ${T("Refreshed — the repo had nothing new to import.")}` +
+                        (dl ? "" : `\n${T("No build in the latest release yet.")}`), 6000);
+    setTimeout(router, 500);
+  } catch (e) { toast(`!${e.message||e}`, 8000); }
+  finally { if (btn) btn.disabled = false; }
 }
 
 async function createApp() {
@@ -831,8 +875,8 @@ async function createApp() {
   const slug = (d.slug||"").toLowerCase().replace(/\s+/g,"-");
   if (!/^[a-z0-9][a-z0-9_-]{2,39}$/.test(slug)) return err("App ID: 3–40 chars — lowercase a-z, numbers and dashes.");
   if (!(d.short_desc||"").trim()) return err("Add a short description — it's what sells the app on the shelf.");
-  const repo = (d.repo_url||"").trim();
-  if (!validRepoUrl(repo)) return err("That doesn't look like a github.com repository link.");
+  const repo = normRepo((d.repo_url||"").trim());
+  if (!repo) return err("That doesn't look like a github.com repository link.");
 
   try {
     toast("Publishing…");
@@ -862,7 +906,7 @@ async function saveEdit() {
   const form = $("#appForm"); if (!form || !editingSlug) return;
   const d = Object.fromEntries(new FormData(form));
   if (!(d.name||"").trim()) return toast("!App name can't be empty.",5000);
-  const repo = (d.repo_url||"").trim();
+  const repo = normRepo((d.repo_url||"").trim());
   if (!repo) return toast("!This listing still needs its repository link.",6000);
   if (!validRepoUrl(repo)) return toast("!That doesn't look like a github.com repository link.",6000);
   try {
@@ -935,8 +979,9 @@ async function viewSubmit() {
     const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
     try {
       const d = Object.fromEntries(new FormData(e.target));
-      if (!validRepoUrl((d.repo_url||"").trim())) throw new Error(T("That doesn't look like a github.com repository link."));
-      const r = await api("/api/submit", {method:"POST", json:{repo_url:d.repo_url.trim(), app_name:(d.app_name||"").trim(), platform:d.platform}});
+      const repo = normRepo(d.repo_url);
+      if (!repo) throw new Error(T("That doesn't look like a github.com repository link."));
+      const r = await api("/api/submit", {method:"POST", json:{repo_url:repo, app_name:(d.app_name||"").trim(), platform:d.platform}});
       if (r.status === "rejected") {
         // Auto-rejected: the requirements weren't met, so it never entered the review queue.
         $(`#subResult`).innerHTML = `<div class="ownbox warn" style="margin-top:14px">✗ <b>${esc(r.name)}</b> ${T("was auto-rejected — these requirements aren't met yet:")}</div>`
@@ -1069,5 +1114,5 @@ window.refreshDl=refreshDl; window.adminAction=adminAction; window.flagBtn=flagB
 window.defaultSlug=n=>(n||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,40);
 window.pickIcon=pickIcon; window.createApp=createApp; window.saveEdit=saveEdit;
 window.uploadShot=uploadShot; window.shotOp=shotOp; window.renderShots=renderShots;
-window.subAction=subAction; window.importClassroom=importClassroom; window.syncRoster=syncRoster; window.resubmitListing=resubmitListing;
+window.subAction=subAction; window.importClassroom=importClassroom; window.syncRoster=syncRoster; window.resubmitListing=resubmitListing; window.refreshFromRepo=refreshFromRepo;
 window.previewSubmission=previewSubmission;

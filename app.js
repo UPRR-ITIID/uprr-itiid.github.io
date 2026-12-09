@@ -397,6 +397,7 @@ async function viewApp(slug) {
     <div class="screens-list">${a.shots.map(s=>`<img src="${esc(shotUrl(s))}" alt="" loading="lazy">`).join("")}</div>` : ""}
 
   ${a.long_desc ? `<section class="p-col"><h2 style="font-size:20px;font-weight:650;letter-spacing:-.01em;margin-bottom:14px">${T("About This App")}</h2><p class="p-desc">${esc(a.long_desc)}</p></section>` : ""}
+  ${(a.admin_note && (isAdm || a.is_owner)) ? `<div class="ownbox warn" style="margin-top:24px"><span>📝</span><span>${a.published ? T("Instructor note:") : T("Sent back as a draft by your instructor:")}<br>${esc(a.admin_note)}</span></div>` : ""}
   ${manageBtns ? `<div class="manage-bar">${manageBtns}</div>` : ""}`;
   v.querySelectorAll("[data-withdraw]").forEach(bindWithdraw);
 }
@@ -428,8 +429,60 @@ document.addEventListener("click", e => {
 });
 
 async function adminAction(slug, action) {
-  try { await api(`/api/apps/${encodeURIComponent(slug)}/review`, {method:"POST", json:{action}}); toast("Saved."); setTimeout(router, 600); }
-  catch (e) { toast("!"+(e.message||e)); }
+  // 'unpublish'/'reject' send the listing back to its owner as a draft — ask for the instructor's note first.
+  let body = {action};
+  if (action === "unpublish" || action === "reject") {
+    const note = prompt(T("Note for the student (why this goes back to them as a draft):"));
+    if (note === null) { toast(T("Cancelled — nothing was sent."), 2400); return; }   // dismissed: say so instead of dying silently
+    body.note = note.trim();
+  }
+  try {
+    const res = await api(`/api/apps/${encodeURIComponent(slug)}/review`, {method:"POST", json:body});
+    toast(res?.already_hidden ? T("Already hidden — your note was saved anyway.") : T("Saved."), 3200);
+    setTimeout(router, 600);
+  } catch (e) { toast(`!${e.message||e}`, 5000); }
+}
+
+// ---- instructor preview of a submission BEFORE approving (read-only; nothing is changed here)
+async function previewSubmission(id) {
+  let r;
+  try { r = await api(`/api/admin/submissions/${Number(id)}/preview`); }
+  catch (e) { toast("!"+(e.message||e), 6000); return; }
+  const s = r.submission || {}, a = r.listing, g = r.gate;
+  const shots = ((a && a.shots) || []).slice(0, 8).map(x => `<img src="${esc(x.path||x.url||"")}" alt="" style="width:120px;border-radius:10px"/>`).join("");
+  const gateTxt = !g ? "" : g.ok
+    ? `<p class="dim" style="margin:6px 0">✓ ${T("Publish gate passes.")}</p>`
+    : `<p style="margin:6px 0;color:#b26b00;font-weight:650">⚠ ${esc(g.blocker||"")}</p>`;
+  const imgs = (s.missing_builds||[]).length ? `<p style="color:#b26b00;font-weight:650;margin:4px 0">⚠ ${T("Incomplete build")}: ${(s.missing_builds||[]).map(m=>m==="ios"?".ipa":".apk").join(" & ")}</p>` : "";
+  const imgCount = (r.root_images||0) < 8 ? `<p style="color:#b26b00;font-weight:650;margin:4px 0">⚠ ${T("Images")}: ${r.root_images||0}/8</p>` : "";
+  let ov = $("#prevOverlay");
+  if (!ov) {
+    ov = document.createElement("div");
+    ov.className = "overlay"; ov.id = "prevOverlay";
+    document.body.appendChild(ov);
+  }
+  ov.innerHTML = `<div class="modal-card" style="position:relative;max-width:760px;max-height:86vh;overflow:auto">
+    <button class="x" onclick="document.getElementById('prevOverlay').classList.remove('on')" aria-label="Close">×</button>
+    <h2 style="margin:0 0 4px">${esc(a ? a.name : (s.app_name||s.app_slug) || "Submission")}</h2>
+    <p class="dim" style="margin:0 0 12px;font-size:13px">${esc(s.student_full_name||s.student_email||"")} · ${esc(s.status)}${a && a.platform ? ` · ${esc(a.platform)}` : ""}${a && a.repo_url ? ` · <a href="${esc(a.repo_url)}" target="_blank" rel="noopener">repo</a>` : ""}</p>
+    ${gateTxt}${imgs}${imgCount}
+    ${a ? `<div style="display:flex;gap:10px;align-items:flex-start;margin:10px 0">
+        <img src="${esc(a.icon_path ? absUrl(a.icon_path) : "")}" alt="" style="width:72px;height:72px;border-radius:16px;background:var(--quinary)"/>
+        <div><p style="margin:0;font-weight:650">${esc(a.name)}</p>
+          ${a.subtitle?`<p class="dim" style="margin:2px 0">${esc(a.subtitle)}</p>`:""}
+          <p style="margin:6px 0;font-size:13.5px;white-space:pre-wrap">${esc((a.short_desc||"") + (a.long_desc?"\n\n"+a.long_desc:""))}</p></div>
+      </div>
+      ${shots?`<h3 style="font-size:15px;margin:14px 0 6px">Screenshots (${(a.shots||[]).length}/8)</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${shots}</div>`:""}`
+      : `<p class="dim" style="margin:10px 0">${T("No listing attached yet — nothing to preview beyond the repo.")}</p>`}
+    <div class="row spread" style="margin-top:18px">
+      ${s.status==="pending"
+        ? `<span><button type="button" class="get-button blue pill" onclick="document.getElementById('prevOverlay').classList.remove('on');subAction(${Number(s.id)},'approve')">✓ ${T("Approve")}</button>
+           <button type="button" class="get-button gray pill" onclick="document.getElementById('prevOverlay').classList.remove('on');subAction(${Number(s.id)},'reject')">✕ ${T("Reject")}</button></span>`
+        : `<span></span>`}
+      <a class="get-button gray pill" href="#/app/${esc(a?a.slug:s.app_slug||"")}">Open listing</a>
+    </div></div>`;
+  ov.classList.add("on");
+  ov.onclick = e => { if (e.target === ov) ov.classList.remove("on"); };
 }
 
 // ---------------- admin: audit trail + users
@@ -462,6 +515,7 @@ async function viewAdmin() {
       <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center">
         <button type="button" class="get-button blue pill" onclick="importClassroom()">${T("⇩ Import from Classroom")}</button>
         <button type="button" class="get-button gray pill" onclick="syncRoster()">${T("⟳ Sync roster")}</button>
+        <button type="button" class="get-button blue pill" title="${T("Run the assignment rules over every pending submission and send back the ones that fail — so you never approve something incomplete.")}" onclick="autoCheckRequirements()">${T("⚡ Auto-check requirements")}</button>
         <span id="qMsg" class="dim"></span>
       </div>
       ${subs.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${T("App / student")}</th><th>${T("Repo")}</th><th>${T("Status")}</th><th></th></tr></thead><tbody>
@@ -469,7 +523,7 @@ async function viewAdmin() {
           <td>${esc(s.app_name||s.app_slug)}${s.student_full_name?` · ${esc(s.student_full_name)}`:""}${s.student_email?`<br><span class="dim" style="font-size:12px">${esc(s.student_email)}</span>`:""}</td>
           <td class="mono dim" style="font-size:12.5px;max-width:200px;overflow:hidden;text-overflow:ellipsis"><a href="${esc(s.repo_url)}" target="_blank" rel="noopener">${esc((s.repo_url||"").replace(/^https?:\/\/github\.com\//,""))}</a>${s.source==="classroom"?`<br><span class="dim" style="font-size:11.5px">${T("via Classroom")}</span>`:""}</td>
           <td><b>${esc(s.status)}</b>${(s.missing_builds||[]).length?` <span style="font-size:12px;font-weight:650;color:#b26b00" title="${T("Multi platform listing missing a required build — grading flag, not shown to students")}">⚠ ${T("Incomplete build")}: ${(s.missing_builds||[]).map(m=>m==="ios"?".ipa":".apk").join(" & ")}</span>`:""}${s.app_slug&&(s.root_images||0)<8?` <span style="font-size:12px;font-weight:650;color:#b26b00" title="${T("Screenshots required by the assignment: 8 images at the repo root")}">⚠ ${T("Images")}: ${s.root_images||0}/8</span>`:""}${s.app_slug?` · <a href="#/app/${encodeURIComponent(s.app_slug)}">${esc(s.app_slug)}</a>`:""}${s.note?`<br><span class="dim" style="font-size:12px;max-width:260px;display:inline-block">${esc(s.note)}</span>`:""}</td>
-          <td style="white-space:nowrap">${s.status==="pending"?`<button type="button" class="get-button blue pill" style="padding:5px 13px" onclick="subAction(${Number(s.id)},'approve')">${T("✓ Approve")}</button> <button type="button" class="get-button gray pill" style="padding:5px 13px" onclick="subAction(${Number(s.id)},'reject')">${T("✕ Reject")}</button>`:""}</td></tr>`).join("")}
+          <td style="white-space:nowrap">${s.app_slug?`<button type="button" class="get-button gray pill" style="padding:5px 13px" onclick="previewSubmission(${Number(s.id)})">👁 ${T("Preview")}</button> `:""}${s.status==="pending"?`<button type="button" class="get-button blue pill" style="padding:5px 13px" onclick="subAction(${Number(s.id)},'approve')">${T("✓ Approve")}</button> <button type="button" class="get-button gray pill" style="padding:5px 13px" onclick="subAction(${Number(s.id)},'reject')">${T("✕ Reject")}</button>`:""}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="dim">${T("No submissions yet.")}</p>`}
     </section>
     <h1 style="font-size:28px;font-weight:700;letter-spacing:-.02em;margin-top:36px;padding-bottom:10px">${T("Accounts")}</h1>
@@ -583,15 +637,23 @@ function applyFrameworkLock(form, info) {
   fwLocked = !!(info && info.locked_to_multiplatform);
   if (!form || !note) return;
   const sel = form.querySelector('[name=platform]');
+  const reqs = (info && Array.isArray(info.requirements_missing)) ? info.requirements_missing : [];
   if (sel && fwLocked) {
     [...sel.options].forEach(o => { o.disabled = o.value !== "both"; });
     sel.value = "both";
-    note.innerHTML = `🔒 ${T("This looks like a")} <b>${esc(info.framework)}</b> ${T("project")} (${esc(info.evidence)}) — ${T("it builds for Android and iOS together, so the listing is locked to")} <b>${T("Multi platform")}</b>.`;
-    note.classList.remove("hidden");
-  } else {
-    if (sel) [...sel.options].forEach(o => { o.disabled = false; });
-    note.textContent = ""; note.classList.add("hidden");
+  } else if (sel) {
+    [...sel.options].forEach(o => { o.disabled = false; });
   }
+  const lockHtml = fwLocked
+    ? `🔒 ${T("This looks like a")} <b>${esc(info.framework)}</b> ${T("project")} (${esc(info.evidence)}) — ${T("it builds for Android and iOS together, so the listing is locked to")} <b>${T("Multi platform")}</b>.`
+    : "";
+  const reqHtml = reqs.length
+    ? `<div style="margin-top:${lockHtml ? "8px" : "0"}">⚠ ${T("these would get it auto-rejected:")}</div>`
+      + reqs.map(m => `<div style="padding-left:14px">• ${esc(m)}</div>`).join("")
+    : "";
+  note.innerHTML = lockHtml + reqHtml;
+  if (note.innerHTML.trim()) note.classList.remove("hidden");
+  else { note.textContent = ""; note.classList.add("hidden"); }
 }
 
 function wireRepoChecks(form, nameInputSel, platformSelName) {
@@ -856,11 +918,20 @@ async function viewSubmit() {
       const d = Object.fromEntries(new FormData(e.target));
       if (!validRepoUrl((d.repo_url||"").trim())) throw new Error(T("That doesn't look like a github.com repository link."));
       const r = await api("/api/submit", {method:"POST", json:{repo_url:d.repo_url.trim(), app_name:(d.app_name||"").trim(), platform:d.platform}});
-      $(`#subResult`).innerHTML = `<div class="ownbox ok" style="margin-top:14px">✓ ${T("Submitted!")} <b>${esc(r.name)}</b> ${T("is queued for review")}${r.release?T(` · release found`):``}. ${r.images?`${r.images} root image(s) imported.`:""}
+      if (r.status === "rejected") {
+        // Auto-rejected: the requirements weren't met, so it never entered the review queue.
+        $(`#subResult`).innerHTML = `<div class="ownbox warn" style="margin-top:14px">✗ <b>${esc(r.name)}</b> ${T("was auto-rejected — these requirements aren't met yet:")}</div>`
+          + (r.missing_requirements||[]).map(m=>`<p style="margin:6px 0;color:#b26b00;font-weight:650">• ${esc(m)}</p>`).join("")
+          + `<p class="dim" style="margin-top:10px">${T("Fix them and submit the same repo link again — it refreshes this listing automatically.")}</p>
+             <a href="#/app/${encodeURIComponent(r.slug)}" style="display:inline-block;margin-top:6px">${T("View listing →")}</a>`;
+        toast(T("Auto-rejected — see what's missing")); loadMySubs();
+      } else {
+        $(`#subResult`).innerHTML = `<div class="ownbox ok" style="margin-top:14px">✓ ${T("Submitted!")} <b>${esc(r.name)}</b> ${T("is queued for review")}${r.release?T(` · release found`):``}. ${r.images?`${r.images} root image(s) imported.`:""}
         ${(r.notes||[]).map(n=>`<br><span class="dim">⚠ ${esc(n)}</span>`).join("")}
         ${(r.warnings||[]).map(w=>`<br><span class="dim">${esc(w)}</span>`).join("")}
         <br><a href="#/app/${encodeURIComponent(r.slug)}" style="display:inline-block;margin-top:8px">${T("View listing →")}</a></div>`;
-      toast(T("Submitted ✓")); loadMySubs();
+        toast(T("Submitted ✓")); loadMySubs();
+      }
     } catch (err) { $(`#subResult`).innerHTML = `<p class="dim err" style="margin-top:12px">${esc(String(err.message||err))}</p>`; }
     finally { btn.disabled = false; }
   });
@@ -906,13 +977,32 @@ async function syncRoster() {
 }
 
 async function subAction(id, act) {
+  const label = act === "approve" ? T("Approve submission") : T("Reject submission");
   let reason = "";
-  if (act === "reject") { reason = prompt(T("Reason for rejection (sent back to the student):")) ?? ""; if (!reason.trim()) return; }
+  if (act === "reject") {
+    const why = prompt(T("Reason for rejection (sent back to the student):"));
+    if (why === null) { toast(`${label}: cancelled — nothing was sent.`, 2600); return; }   // dismissed: say so instead of dying silently
+    reason = why.trim();
+    if (!reason) { toast(T("Rejection needs a short reason so the student knows what to fix."), 3800); return; }
+  }
   try {
-    await api(`/api/admin/submissions/${id}/${act}`, {method:"POST", json:{reason}});
-    toast(act === "approve" ? T("Approved — listing is live.") : T("Rejected."));
+    const res = await api(`/api/admin/submissions/${id}/${act}`, { method: "POST", json: { reason, note: reason } });
+    toast(res?.already_rejected ? `${label}: updated — it was already handled.`
+      : (act === "approve" ? T("Approved — listing is live.") : `${T("Rejected")} ✕ ${T("the student sees your note on their listing")}`), 4200);
     setTimeout(viewAdmin, 500);
-  } catch (e) { toast("!"+(e.message||e), 6000); }
+  } catch (e) { toast(`!${e.message||e}`, 6000); }
+}
+
+async function autoCheckRequirements() {
+  const el = document.getElementById("qMsg");
+  if (el) el.textContent = T("Checking pending submissions against the assignment rules…");
+  try {
+    const r = await api("/api/admin/submissions/autocheck", {method:"POST", json:{}});
+    const nrej = (r.rejected||[]).length;
+    if (el) el.textContent = `${T("Checked")} ${r.checked} · ${nrej} ${T("sent back")} · ${(r.still_pending||[]).length} ${T("still ok")}`;
+    toast(nrej ? `Auto-rejected ${nrej}: ${r.rejected.map(x=>x.slug).join(", ")}` : T("Everything still pending meets the rules."), 6000);
+    setTimeout(viewAdmin, 700);
+  } catch (e) { if (el) el.textContent = ""; toast(`!${e.message||e}`, 5000); }
 }
 
 // ---------------- boot
@@ -954,3 +1044,4 @@ window.defaultSlug=n=>(n||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/
 window.pickIcon=pickIcon; window.createApp=createApp; window.saveEdit=saveEdit;
 window.uploadShot=uploadShot; window.shotOp=shotOp; window.renderShots=renderShots;
 window.subAction=subAction; window.importClassroom=importClassroom; window.syncRoster=syncRoster;
+window.previewSubmission=previewSubmission;

@@ -986,7 +986,7 @@ async function subAction(id, act) {
     if (!reason) { toast(T("Rejection needs a short reason so the student knows what to fix."), 3800); return; }
   }
   try {
-    const res = await api(`/api/admin/submissions/${id}/${act}`, { method: "POST", json: { reason, note: reason } });
+    const res = await api(`/api/admin/submissions/${id}/${act}`, { method: "POST", json: { reason } });
     toast(res?.already_rejected ? `${label}: updated — it was already handled.`
       : (act === "approve" ? T("Approved — listing is live.") : `${T("Rejected")} ✕ ${T("the student sees your note on their listing")}`), 4200);
     setTimeout(viewAdmin, 500);

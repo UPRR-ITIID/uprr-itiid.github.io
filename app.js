@@ -361,9 +361,11 @@ async function viewApp(slug) {
   // otherwise logged-out visitors got an empty yellow band at the bottom of every app page.
   const manageBtns = [
     canManage ? `<a class="get-button gray pill" href="#/edit/${esc(a.slug)}">✎ ${T("Edit listing")}</a>` : "",
+    canManage && !a.published ? `<button class="get-button blue pill" title="${T("Re-check your repo against the assignment rules and put this back in the review queue")}" onclick='resubmitListing(${JSON.stringify(slug)})'>↻ ${T("Resubmit for review")}</button>` : "",
     isAdm && a.flagged ? `<button class="get-button blue pill" onclick='adminAction(${JSON.stringify(slug)}, "approve")'>${T("✓ Approve flagged report")}</button>` : "",
     isAdm && a.published ? `<button class="get-button gray pill" title="${T("Soft-remove: gone from the shelf, still here via its link (and the audit page)")}" onclick='adminAction(${JSON.stringify(slug)}, "unpublish")'>🙈 ${T("Hide from store")}</button>` : "",
     isAdm && !a.published ? `<button class="get-button blue pill" title="${T("Put it back on the shelf")}" onclick='adminAction(${JSON.stringify(slug)}, "republish")'>↺ ${T("Republish")}</button>` : "",
+    isAdm && !a.published && a.admin_note ? `<button class="get-button gray pill" title="${T("Hand it back to the review queue without republishing")}" onclick='adminAction(${JSON.stringify(slug)}, "reopen")'>↩ ${T("Back to review queue")}</button>` : "",
     isAdm ? `<button class="get-button gray pill dangerish" data-purge="${esc(a.slug)}">${T("Hard delete…")}</button>` : "",
     ME?.ok && !a.is_owner ? flagBtn(a) : "",
     isAdm && (a.missing_builds||[]).length ? `<span class="dim" style="font-size:13px;font-weight:650;color:#b26b00" title="${T("Multi platform listing missing a required build — grading flag, not shown to students")}">⚠ ${T("Incomplete build")}: ${(a.missing_builds||[]).map(m=>m==="ios"?".ipa":".apk").join(" & ")}</span>` : "",
@@ -438,9 +440,26 @@ async function adminAction(slug, action) {
   }
   try {
     const res = await api(`/api/apps/${encodeURIComponent(slug)}/review`, {method:"POST", json:body});
-    toast(res?.already_hidden ? T("Already hidden — your note was saved anyway.") : T("Saved."), 3200);
+    if (action === "reopen") toast(T("Back in the review queue."), 3200);
+    else toast(res?.already_hidden ? T("Already hidden — your note was saved anyway.") : T("Saved."), 3200);
     setTimeout(router, 600);
   } catch (e) { toast(`!${e.message||e}`, 5000); }
+}
+
+// Student-side: re-run the submission pipeline over your own repo and ask for another review
+async function resubmitListing(slug) {
+  if (!confirm(T("Re-check your GitHub repo against the assignment rules and send this back for review?"))) return;
+  const btn = event && event.target; if (btn) btn.disabled = true;
+  try {
+    const r = await api(`/api/apps/${encodeURIComponent(slug)}/resubmit`, {method:"POST", json:{}});
+    if (r.status === "pending") toast(T("Resubmitted ✓ — it's back in the review queue."), 5000);
+    else {
+      const miss = r.missing_requirements || [];
+      toast(`${T("Still not ready:")}\n• ${miss.join("\n• ")}`, 8000);
+    }
+    setTimeout(router, 700);
+  } catch (e) { toast(`!${e.message||e}`, 6000); }
+  finally { if (btn) btn.disabled = false; }
 }
 
 // ---- instructor preview of a submission BEFORE approving (read-only; nothing is changed here)
@@ -523,7 +542,7 @@ async function viewAdmin() {
           <td>${esc(s.app_name||s.app_slug)}${s.student_full_name?` · ${esc(s.student_full_name)}`:""}${s.student_email?`<br><span class="dim" style="font-size:12px">${esc(s.student_email)}</span>`:""}</td>
           <td class="mono dim" style="font-size:12.5px;max-width:200px;overflow:hidden;text-overflow:ellipsis"><a href="${esc(s.repo_url)}" target="_blank" rel="noopener">${esc((s.repo_url||"").replace(/^https?:\/\/github\.com\//,""))}</a>${s.source==="classroom"?`<br><span class="dim" style="font-size:11.5px">${T("via Classroom")}</span>`:""}</td>
           <td><b>${esc(s.status)}</b>${(s.missing_builds||[]).length?` <span style="font-size:12px;font-weight:650;color:#b26b00" title="${T("Multi platform listing missing a required build — grading flag, not shown to students")}">⚠ ${T("Incomplete build")}: ${(s.missing_builds||[]).map(m=>m==="ios"?".ipa":".apk").join(" & ")}</span>`:""}${s.app_slug&&(s.root_images||0)<8?` <span style="font-size:12px;font-weight:650;color:#b26b00" title="${T("Screenshots required by the assignment: 8 images at the repo root")}">⚠ ${T("Images")}: ${s.root_images||0}/8</span>`:""}${s.app_slug?` · <a href="#/app/${encodeURIComponent(s.app_slug)}">${esc(s.app_slug)}</a>`:""}${s.note?`<br><span class="dim" style="font-size:12px;max-width:260px;display:inline-block">${esc(s.note)}</span>`:""}</td>
-          <td style="white-space:nowrap">${s.app_slug?`<button type="button" class="get-button gray pill" style="padding:5px 13px" onclick="previewSubmission(${Number(s.id)})">👁 ${T("Preview")}</button> `:""}${s.status==="pending"?`<button type="button" class="get-button blue pill" style="padding:5px 13px" onclick="subAction(${Number(s.id)},'approve')">${T("✓ Approve")}</button> <button type="button" class="get-button gray pill" style="padding:5px 13px" onclick="subAction(${Number(s.id)},'reject')">${T("✕ Reject")}</button>`:""}</td></tr>`).join("")}
+          <td style="white-space:nowrap">${s.app_slug?`<button type="button" class="get-button gray pill" style="padding:5px 13px" onclick="previewSubmission(${Number(s.id)})">👁 ${T("Preview")}</button> `:""}${s.status==="pending"?`<button type="button" class="get-button blue pill" style="padding:5px 13px" onclick="subAction(${Number(s.id)},'approve')">${T("✓ Approve")}</button> <button type="button" class="get-button gray pill" style="padding:5px 13px" onclick="subAction(${Number(s.id)},'reject')">${T("✕ Reject")}</button>`:""}${s.status==="rejected"?`<button type="button" class="get-button blue pill" style="padding:5px 13px" title="${T("Put this back in the review queue — rejections are not a dead end.")}" onclick="subAction(${Number(s.id)},'reopen')">↩ ${T("Re-review")}</button>`:""}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="dim">${T("No submissions yet.")}</p>`}
     </section>
     <h1 style="font-size:28px;font-weight:700;letter-spacing:-.02em;margin-top:36px;padding-bottom:10px">${T("Accounts")}</h1>
@@ -947,12 +966,13 @@ async function loadMySubs() {
     const rows = r.submissions || [];
     if (!rows.length) { box.innerHTML = `<p class="dim">${T("Nothing submitted yet.")}</p>`; return; }
     const badge = s => ({pending:`<span class='badge warn'>${T("Pending")}</span>`, approved:`<span class='badge ok'>${T("Approved · live")}</span>`, rejected:`<span class='badge bad'>${T("Rejected")}</span>`}[s] || esc(s));
-    box.innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${T("App")}</th><th>${T("Repo")}</th><th>${T("Status")}</th><th>${T("Note")}</th></tr></thead><tbody>
+    box.innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${T("App")}</th><th>${T("Repo")}</th><th>${T("Status")}</th><th>${T("Note")}</th><th></th></tr></thead><tbody>
       ${rows.map(s=>`<tr>
         <td>${esc(s.app_name||s.app_slug)}${s.app_slug?` · <a href="#/app/${encodeURIComponent(s.app_slug)}">${esc(s.app_slug)}</a>`:""}</td>
         <td class="mono dim" style="font-size:12.5px;max-width:220px;overflow:hidden;text-overflow:ellipsis"><a href="${esc(s.repo_url)}" target="_blank" rel="noopener">${esc((s.repo_url||"").replace(/^https?:\/\/github\.com\//,""))}</a></td>
         <td>${badge(s.status)}</td>
-        <td class="dim" style="font-size:12.5px;max-width:300px">${esc(s.note||"")}</td></tr>`).join("")}
+        <td class="dim" style="font-size:12.5px;max-width:300px">${esc(s.note||"")}</td>
+        <td style="white-space:nowrap">${s.status==="rejected"&&s.app_slug?`<button type="button" class="get-button blue pill" style="padding:5px 13px" title="${T("Fixed your repo? Send it back for another review.")}" onclick='resubmitListing(${JSON.stringify(s.app_slug)})'>↻ ${T("Resubmit")}</button>`:""}</td></tr>`).join("")}
       </tbody></table></div>`;
   } catch (e) { box.innerHTML = `<p class="dim err">${esc(String(e.message||e))}</p>`; }
 }
@@ -977,7 +997,7 @@ async function syncRoster() {
 }
 
 async function subAction(id, act) {
-  const label = act === "approve" ? T("Approve submission") : T("Reject submission");
+  const label = act === "approve" ? T("Approve submission") : act === "reopen" ? T("Reopen submission") : T("Reject submission");
   let reason = "";
   if (act === "reject") {
     const why = prompt(T("Reason for rejection (sent back to the student):"));
@@ -987,8 +1007,14 @@ async function subAction(id, act) {
   }
   try {
     const res = await api(`/api/admin/submissions/${id}/${act}`, { method: "POST", json: { reason } });
-    toast(res?.already_rejected ? `${label}: updated — it was already handled.`
-      : (act === "approve" ? T("Approved — listing is live.") : `${T("Rejected")} ✕ ${T("the student sees your note on their listing")}`), 4200);
+    if (act === "reopen") {
+      const miss = (res?.missing_requirements || []).length;
+      toast(miss ? `${label}: back in the queue — still failing ${miss} rule(s):\n• ${res.missing_requirements.join("\n• ")}`
+                 : T("Reopened — it's back in the review queue."), 6000);
+    } else {
+      toast(res?.already_rejected ? `${label}: updated — it was already handled.`
+        : (act === "approve" ? T("Approved — listing is live.") : `${T("Rejected")} ✕ ${T("the student sees your note on their listing")}`), 4200);
+    }
     setTimeout(viewAdmin, 500);
   } catch (e) { toast(`!${e.message||e}`, 6000); }
 }
@@ -1043,5 +1069,5 @@ window.refreshDl=refreshDl; window.adminAction=adminAction; window.flagBtn=flagB
 window.defaultSlug=n=>(n||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,40);
 window.pickIcon=pickIcon; window.createApp=createApp; window.saveEdit=saveEdit;
 window.uploadShot=uploadShot; window.shotOp=shotOp; window.renderShots=renderShots;
-window.subAction=subAction; window.importClassroom=importClassroom; window.syncRoster=syncRoster;
+window.subAction=subAction; window.importClassroom=importClassroom; window.syncRoster=syncRoster; window.resubmitListing=resubmitListing;
 window.previewSubmission=previewSubmission;

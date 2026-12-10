@@ -205,6 +205,9 @@ button.get-button[disabled]{opacity:.5;cursor:not-allowed}   /* OS-mismatch / un
 .all-list .rk{width:34px;flex:none;text-align:right;font-weight:500;color:var(--textSecondary);font-variant-numeric:tabular-nums}
 .all-list .lk-item{min-width:0;width:auto;max-width:none;flex:1;display:flex;align-items:center;gap:12px;padding:6px 0;border-radius:0;background:none}
 .all-list .lk-ico{margin-bottom:0;flex:none}
+/* download tally on chart rows — real numbers, right-aligned so rank order stays readable */
+.lk-dl-badge{flex:none;margin-left:auto;font-size:12.5px;font-weight:600;color:var(--textSecondary);font-variant-numeric:tabular-nums;white-space:nowrap;padding-right:4px}
+.chart-note{padding:0 var(--gutter) 6px;font-size:12.5px;color:var(--textSecondary)}
 .see-all-row{padding:2px var(--gutter) 10px;text-align:center}
 
 /* app icons */

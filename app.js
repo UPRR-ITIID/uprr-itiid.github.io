@@ -208,14 +208,25 @@ function verChip(a) { return a?.verified === "verified" ? `<span class="badge ok
 
 // ---------------- store (Today feed: editorial card + shelves)
 async function fetchApps(){ try { const r = await api("/api/apps"); return r.apps||[]; } catch(e){ return []; } }
+async function fetchCharts(){ try { const r = await api("/api/charts?limit=200"); return r.apps||[]; } catch(e){ return fetchApps(); } }
+
+// "1.4k" style counts — students should see popularity at a glance, not an unrounded number.
+function dlCount(n){
+  const v = Number(n)||0;
+  if (v <= 0) return T("No downloads yet");
+  if (v < 1000) return `${v} ${T("downloads")}`;
+  const k = Math.round(v/100)/10;
+  return `${k}${k>=10?"":".0"}k ${T("downloads")}`;
+}
 
 function lkItem(a, i=0) {
+  const dl = (a.downloads||0) > 0 ? `<span class="lk-dl-badge">⬇ ${dlCount(a.downloads)}</span>` : "";
   return `<a class="lk-item" href="#/app/${encodeURIComponent(a.slug)}">
     <span class="lk-ico">${iconHtml(a, "58px")}</span>
     <span class="lk-body">
       <span class="lk-title">${esc(a.name)}</span>
       <span class="lk-sub">${esc(clip(a.short_desc,90)||T("No description yet."))}</span>
-    </span></a>`;
+    </span>${dl}</a>`;
 }
 
 function shelf(title, itemsHtml, seeHref) {
@@ -261,12 +272,15 @@ async function viewStore() {
 async function viewAll() {
   const v = $view();
   viewTitle("Charts");
-  let apps = await fetchApps();
+  // Ranked server-side by real download counts (rating then recency as tiebreakers) — the old client-side
+  // sort on updated_at only reordered "most recently edited", which reads like a popularity chart but isn't.
+  let apps = await fetchCharts();
   if (!apps.length) { v.innerHTML = `<div class="center-empty"><h2>${T("Nothing charted yet")}</h2><p>${T("Once students publish, every app lands here.")}</p></div>`; return; }
-  const top = [...apps].sort((a,b)=>(b.updated_at||0)-(a.updated_at||0));
+  const top = apps.map((a,i)=>({rank: a.rank || i+1, ...a}));
   v.innerHTML = `
     <section class="shelf"><h2 class="shelf-title">${T("Top Free")} · ${T("All Apps")}</h2>
-      <div class="all-list">${top.map((a,i)=>`<span class="ranked" data-rank="${i+1}"><b class="rk">${String(i+1).padStart(2,"0")}</b>${lkItem(a,i)}</span>`).join("")}</div>
+      <p class="chart-note">${T("Ranked by downloads — updated every time a student gets the app.")}</p>
+      <div class="all-list">${top.map((a,i)=>`<span class="ranked" data-rank="${i+1}"><b class="rk">${String(a.rank||i+1).padStart(2,"0")}</b>${lkItem(a,i)}</span>`).join("")}</div>
     </section>`;
 }
 
@@ -393,6 +407,7 @@ async function viewApp(slug) {
     <span class="rib-cell"><span class="k">${T("Platform")}</span><span class="v" style="font-size:19px">${PF[a.platform]||esc(a.platform)}</span></span>
     ${a.repo_url ? `<span class="rib-cell"><span class="k">${T("Source Code")}</span><span class="v" style="font-size:15px"><a class="dl-sub" href="${esc(a.repo_url)}" target="_blank" rel="noopener nofollow">${esc(repoShort(a.repo_url))}</a></span></span>` : ""}
     <span class="rib-cell"><span class="k">${T("Last Updated")}</span><span class="v" style="font-size:15px">${a.updated_at? new Date(a.updated_at*1000).toLocaleDateString(): "—"}${a.flagged?`<span style="color:#ff9f0a;font-size:12.5px"> · ${T("under review")}</span>`:""}${isAdm && !a.published ? `<span class="dim" style="font-size:12.5px"> · ${T("hidden from store")}</span>` : ""}</span></span>
+    <span class="rib-cell"><span class="k">${T("Downloads")}</span><span class="v" style="font-size:15px">${(a.downloads||0) > 0 ? `${Number(a.downloads).toLocaleString()} ${T((a.downloads===1)?"download":"downloads")}` : T("No downloads yet")}</span></span>
     <span class="rib-cell"><span class="k">${T("Developer")}</span><span class="v" style="font-size:15px">${esc(a.owner_name||"unknown")}</span></span>
   </div>
 

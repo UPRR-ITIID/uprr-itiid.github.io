@@ -124,6 +124,12 @@
     "Check now": "Verificar ahora",
     "build (pre-release)": "versión preliminar",
     "download": "descarga",
+    // download counts + real ranking (charts)
+    "Downloads": "Descargas",
+    "downloads": "descargas",
+    "No downloads yet": "Aún sin descargas",
+    "Ranked by downloads — updated every time a student gets the app.":
+      "Clasificadas por descargas — se actualiza cada vez que un estudiante obtiene la app.",
     "Checking GitHub…": "Consultando GitHub…",
     "Source Code": "Código fuente",
     "Last Updated": "Última actualización",
@@ -200,6 +206,12 @@
     "The download button automatically points at the newest .apk/.ipa in this repo's GitHub releases — and we check it really is yours.": "El botón de descarga apunta automáticamente al .apk/.ipa más reciente en los releases de este repo — y verificamos que realmente sea tuyo.",
     "Screenshots come next: publish first, then add up to 8 marketing shots from your listing's edit page.": "Las capturas van después: publica primero, luego agrega hasta 8 imágenes desde la página de edición de tu ficha.",
     "Unpublish": "Despublicar",
+    "Preview": "Vista previa",
+    "Publish gate passes.": "La puerta de publicación se cumple.",
+    "No listing attached yet — nothing to preview beyond the repo.": "Aún no hay listado adjunto — nada que previsualizar más allá del repositorio.",
+    "Note for the student (why this goes back to them as a draft):": "Nota para el estudiante (por qué vuelve como borrador):",
+    "Instructor note:": "Nota del instructor:",
+    "Sent back as a draft by your instructor:": "Devuelto como borrador por tu instructor:",
     "Withdraw (hide)": "Retirar (ocultar)",
     "Choose icon…": "Elegir icono…",
     // admin page (round 4)
@@ -236,7 +248,14 @@
     "submissions": "envíos",
     "errors": "errores",
     "syncing roster…": "sincronizando roster…",
-    "importing from Classroom…": "importando desde Classroom…"
+    "importing from Classroom…": "importando desde Classroom…",
+    // auto-reject on submit (unmet assignment requirements)
+    "was auto-rejected — these requirements aren't met yet:": "fue rechazada automáticamente — estos requisitos aún no se cumplen:",
+    "Fix them and submit the same repo link again — it refreshes this listing automatically.":
+      "Corrígelos y vuelve a enviar el mismo enlace del repo — así se actualiza esta ficha sola.",
+    "Auto-rejected — see what's missing": "Rechazada automáticamente — mira qué falta",
+    "auto-rejected": "rechazada automáticamente",
+    "these would get it auto-rejected:": "esto haría que se rechazara sola:"
   };
 
   let lang = (navigator.language || "en").toLowerCase();

@@ -255,7 +255,21 @@
       "Corrígelos y vuelve a enviar el mismo enlace del repo — así se actualiza esta ficha sola.",
     "Auto-rejected — see what's missing": "Rechazada automáticamente — mira qué falta",
     "auto-rejected": "rechazada automáticamente",
-    "these would get it auto-rejected:": "esto haría que se rechazara sola:"
+    "these would get it auto-rejected:": "esto haría que se rechazara sola:",
+
+    // deadline countdown banner + post-deadline read-only state
+    "Submissions close in": "Las entregas cierran en",
+    "Closing soon": "Cierra pronto",
+    "submissions end in": "las entregas terminan en",
+    "left": "restante",
+    "Submissions are closed": "Las entregas están cerradas",
+    "the store is read-only until your instructor reopens it.":
+      "la tienda está en solo lectura hasta que tu profesor la reactive.",
+    "Publish your app to the store": "Publica tu app en la tienda",
+    "Submissions are closed — the deadline has passed.":
+      "Las entregas están cerradas — ya pasó la fecha límite.",
+    "The submission deadline has passed — the store is read-only until your instructor reopens it. Your existing apps and listings stay live.":
+      "Ya pasó la fecha límite de entregas: la tienda está en solo lectura hasta que tu profesor la reactive. Tus apps y fichas siguen publicadas."
   };
 
   let lang = (navigator.language || "en").toLowerCase();

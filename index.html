@@ -21,9 +21,11 @@
       <span class="page-title" id="tbTitle">Today</span>
       <div class="tb-right">
         <span id="tbRight"></span>
-        <button class="get-button pill blue" onclick="goPublish()">Publish app</button>
+        <button class="get-button pill blue" id="publishBtn" onclick="goPublish()">Publish app</button>
       </div>
     </header>
+    <!-- deadline countdown / closed banner — filled from GET /api/store-status (server-authoritative) -->
+    <div id="deadlineBar" class="hidden"></div>
     <main id="view"><p class="loading">Loading…</p></main>
   </div>
 </div>
@@ -91,8 +93,8 @@
 
 <div class="toast hidden" id="toast"></div>
 <script>window.__API__ = ""; /* split-deploy: overwritten by config.js (GitHub Pages build) */</script>
-<script src="/config.js" onerror="/* no external API — same-origin mode */"></script>
-<script src="/i18n.js?v=20261209d"></script>
-<script src="/app.js?v=20261209d"></script>
+<script src="/config.js?v=20261210a" onerror="/* no external API — same-origin mode */"></script>
+<script src="/i18n.js?v=20261210a"></script>
+<script src="/app.js?v=20261210a"></script>
 </body>
 </html>

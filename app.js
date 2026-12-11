@@ -106,6 +106,8 @@ function renderShell() {
   $("#tbRight").innerHTML = ME?.ok
     ? `<button class="get-button gray" onclick="logout()">${T("Sign out")}</button>`
     : `<button class="get-button blue" onclick="openAuth('login')">${T("Sign in")}</button>`;
+
+  syncSubmitGates();   // the deadline gate depends on who is signed in (admins always pass)
 }
 
 async function logout() { try { await api("/api/logout", {method:"POST"}); } catch {} try { localStorage.removeItem("asid"); } catch {} ME=null; renderShell(); location.hash = "#/"; router(); }
@@ -205,6 +207,67 @@ function _iconFbSwap(key, img) { const h = _iconFb[key]; if (h && img && img.par
 window._iconFbSwap = _iconFbSwap;
 
 function verChip(a) { return a?.verified === "verified" ? `<span class="badge ok" title="${T("Instructor-reviewed: the publisher's GitHub account matches this repository's owner.")}">✓ ${T("Verified")}</span>` : ""; }
+
+// ---------------- store status (deadline countdown banner + post-deadline read-only gate)
+// The server owns the deadline (GET /api/store-status → {deadline_ts, open, seconds_left}). Clients only RENDER it —
+// never compute it — so a stale cached bundle can't disagree with the API about whether submissions are blocked.
+let STORE_STATUS = null;
+
+async function refreshStoreStatus() {
+  try { const s = await api("/api/store-status"); if (s && typeof s === "object") STORE_STATUS = s; } catch { return; }
+  renderDeadline(); syncSubmitGates();
+}
+
+// Formatting only — no deadline arithmetic lives here.
+function countdownText(secs) {
+  let s = Math.max(0, Math.floor(Number(secs || 0)));
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m} min`;
+  return "<1 min";
+}
+
+// Instructor verdict: admins are never deadline-blocked. Unknown status (failed fetch) does NOT block the UI —
+// the server still rejects with a 409, so this is presentation only.
+function submissionsOpen() {
+  if (!STORE_STATUS) return true;
+  if (ME?.admin) return true;
+  return STORE_STATUS.open !== false && STORE_STATUS.submissions_open !== false;
+}
+
+const CLOSED_MSG = "Submissions are closed — the deadline has passed.";
+const DEADLINE_BASE = "padding:10px 18px;font-size:13.5px;font-weight:600;line-height:1.45;border-bottom:1px solid rgba(128,128,128,.18)";
+function renderDeadline() {
+  const bar = $("#deadlineBar");
+  if (!bar || !STORE_STATUS) return;
+  const open = STORE_STATUS.open !== false && STORE_STATUS.submissions_open !== false;
+  const left = countdownText(STORE_STATUS.seconds_left);
+  const when = new Date(Number(STORE_STATUS.deadline_ts || 0) * 1000).toLocaleString([], {weekday:"short", month:"short", day:"numeric", hour:"numeric", minute:"2-digit"});
+  bar.classList.remove("hidden");
+  if (!open) {
+    bar.style.cssText = DEADLINE_BASE + "background:rgba(255,69,58,.13);color:#c2271e;";
+    bar.innerHTML = `🔒 <span>${T("Submissions are closed")} — ${T("the store is read-only until your instructor reopens it.")}</span>`;
+  } else if (Number(STORE_STATUS.seconds_left) <= 2 * 3600) {
+    bar.style.cssText = DEADLINE_BASE + "background:rgba(255,159,10,.16);color:#8a5b00;";
+    bar.innerHTML = `⚠ <span>${T("Closing soon")} — ${T("submissions end in")} <b>${left}</b> (${when}).</span>`;
+  } else {
+    bar.style.cssText = DEADLINE_BASE + "background:rgba(10,132,255,.10);color:#0a6cd4;";
+    bar.innerHTML = `⏳ <span>${T("Submissions close in")} <b>${left}</b> — ${when}.</span>`;
+  }
+}
+
+// Reflect the gate on the chrome (Publish button, Submit nav item) so nobody clicks into a form that will 409.
+function syncSubmitGates() {
+  const pub = $("#publishBtn");
+  if (pub) {
+    const open = submissionsOpen();
+    pub.disabled = !open;
+    pub.style.opacity = open ? "" : ".45";
+    pub.title = open ? T("Publish your app to the store") : T(CLOSED_MSG);
+  }
+}
+
 
 // ---------------- store (Today feed: editorial card + shelves)
 async function fetchApps(){ try { const r = await api("/api/apps"); return r.apps||[]; } catch(e){ return []; } }
@@ -376,7 +439,7 @@ async function viewApp(slug) {
   const manageBtns = [
     canManage ? `<a class="get-button gray pill" href="#/edit/${esc(a.slug)}">✎ ${T("Edit listing")}</a>` : "",
     canManage ? `<button class="get-button gray pill" title="${T("Pull this listing's link, icon, screenshots and build again from GitHub")}" onclick='refreshFromRepo(${JSON.stringify(slug)})'>↻ ${T("Re-fetch from GitHub")}</button>` : "",
-    canManage && !a.published ? `<button class="get-button blue pill" title="${T("Re-check your repo against the assignment rules and put this back in the review queue")}" onclick='resubmitListing(${JSON.stringify(slug)})'>↻ ${T("Resubmit for review")}</button>` : "",
+    (canManage && !a.published) && submissionsOpen() ? `<button class="get-button blue pill" title="${T("Re-check your repo against the assignment rules and put this back in the review queue")}" onclick='resubmitListing(${JSON.stringify(slug)})'>↻ ${T("Resubmit for review")}</button>` : "",
     isAdm && a.flagged ? `<button class="get-button blue pill" onclick='adminAction(${JSON.stringify(slug)}, "approve")'>${T("✓ Approve flagged report")}</button>` : "",
     isAdm && a.published ? `<button class="get-button gray pill" title="${T("Soft-remove: gone from the shelf, still here via its link (and the audit page)")}" onclick='adminAction(${JSON.stringify(slug)}, "unpublish")'>🙈 ${T("Hide from store")}</button>` : "",
     isAdm && !a.published ? `<button class="get-button blue pill" title="${T("Put it back on the shelf")}" onclick='adminAction(${JSON.stringify(slug)}, "republish")'>↺ ${T("Republish")}</button>` : "",
@@ -464,6 +527,7 @@ async function adminAction(slug, action) {
 
 // Student-side: re-run the submission pipeline over your own repo and ask for another review
 async function resubmitListing(slug) {
+  if (!submissionsOpen()) { toast("!" + T(CLOSED_MSG), 5000); return; }
   if (!confirm(T("Re-check your GitHub repo against the assignment rules and send this back for review?"))) return;
   const btn = event && event.target; if (btn) btn.disabled = true;
   try {
@@ -967,7 +1031,14 @@ function renderShots() {
 async function viewSubmit() {
   const v = $view();
   viewTitle("Submit App");
+  // Post-deadline: students can still READ their submissions, they just can't file new ones. Admins always pass.
+  const closed = !submissionsOpen();
   v.innerHTML = `<div class="guttered">
+    ${closed ? `
+    <section class="sec-card" style="border-left:3px solid #c2271e">
+      <h2>${T("Submissions are closed")}</h2>
+      <p class="dim" style="margin-top:6px">${T("The submission deadline has passed — the store is read-only until your instructor reopens it. Your existing apps and listings stay live.")}</p>
+    </section>` : `
     <section class="sec-card">
       <h2>${T("Submit your app")}</h2>
       <p class="dim" style="margin:4px 0 12px">${T(`Paste your GitHub repo link — we check it for you. Put <b>imagen1.png, imagen2.png…</b> (max 8) at the repo root as store art; the first one becomes your icon. Publish a release with an <span class="mono">.apk</span>/<span class="mono">.ipa</span> so students can download it.`)}</p>
@@ -985,11 +1056,12 @@ async function viewSubmit() {
         <button type="submit" class="get-button blue pill" style="justify-self:start">${T("Submit for review →")}</button>
       </form>
       <div id="subResult"></div>
-    </section>
+    </section>`}
     <section class="sec-card"><h2>${T("My submissions")}</h2><div id="mySubs"><p class="dim">${T("Loading…")}</p></div></section>
   </div>`;
 
-  $("#subForm").addEventListener("submit", async e => {
+  const subForm = $("#subForm");           // absent when the deadline has closed the store
+  if (subForm) subForm.addEventListener("submit", async e => {
     e.preventDefault();
     const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
     try {
@@ -1032,7 +1104,7 @@ async function loadMySubs() {
         <td class="mono dim" style="font-size:12.5px;max-width:220px;overflow:hidden;text-overflow:ellipsis"><a href="${esc(s.repo_url)}" target="_blank" rel="noopener">${esc((s.repo_url||"").replace(/^https?:\/\/github\.com\//,""))}</a></td>
         <td>${badge(s.status)}</td>
         <td class="dim" style="font-size:12.5px;max-width:300px">${esc(s.note||"")}</td>
-        <td style="white-space:nowrap">${s.status==="rejected"&&s.app_slug?`<button type="button" class="get-button blue pill" style="padding:5px 13px" title="${T("Fixed your repo? Send it back for another review.")}" onclick='resubmitListing(${JSON.stringify(s.app_slug)})'>↻ ${T("Resubmit")}</button>`:""}</td></tr>`).join("")}
+        <td style="white-space:nowrap">${(s.status==="rejected"&&s.app_slug)&&submissionsOpen()?`<button type="button" class="get-button blue pill" style="padding:5px 13px" title="${T("Fixed your repo? Send it back for another review.")}" onclick='resubmitListing(${JSON.stringify(s.app_slug)})'>↻ ${T("Resubmit")}</button>`:""}</td></tr>`).join("")}
       </tbody></table></div>`;
   } catch (e) { box.innerHTML = `<p class="dim err">${esc(String(e.message||e))}</p>`; }
 }
@@ -1093,6 +1165,8 @@ async function autoCheckRequirements() {
 
 // ---------------- boot
 (async function init() {
+  refreshStoreStatus();                 // deadline banner + submit gate
+  setInterval(refreshStoreStatus, 60_000);   // instructor can move the deadline; clients follow within a minute
   await loadMe();
   window.addEventListener("hashchange", router);
   document.addEventListener("click", e => {
@@ -1121,7 +1195,11 @@ function filterShelf(term) {
 // expose to inline onclick handlers
 window.$ = $; window.$$=$$; window.esc=esc; window.api=api; window.toast=toast;
 window.openAuth=openAuth; window.closeAuth=closeAuth; window.setAuthTab=setAuthTab;
-window.goPublish=()=>{ if(ME?.ok) location.hash="#/publish"; else openAuth("register"); };
+window.goPublish=()=>{
+  if (!ME?.ok) return openAuth("register");
+  if (!submissionsOpen()) { toast("!"+T(CLOSED_MSG), 5000); return; }
+  location.hash = "#/publish";
+};
 window.doLogin=doLogin; window.doRegister=doRegister; window.guard=guard;
 window.logout=logout;
 window.openProfile=openProfile; window.closeProfile=closeProfile; window.saveProfile=saveProfile;

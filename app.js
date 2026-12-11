@@ -719,6 +719,7 @@ async function viewEdit(slug) {
 // latest tag carries. Forms use it to (a) lock the platform picker to Multi-platform for those
 // frameworks and (b) explain, before submitting, when no build is named after the app.
 let fwLocked = false;                       // true once repo-check says "must be multi-platform"
+let lastDupSlug = "";                        // existing listing whose repo already matches (dup rule) — set by repo-check
 function pfOptions(sel) {
   const o = p => `<option value="${p}" ${sel===p?"selected":""} ${fwLocked && p!=="both" ? "disabled" : ""}>${PF[p]}</option>`;
   return `${o("android")}${o("ios")}${o("both")}`;
@@ -746,11 +747,19 @@ function applyFrameworkLock(form, info) {
   const lockHtml = fwLocked
     ? `🔒 ${T("This looks like a")} <b>${esc(info.framework)}</b> ${T("project")} (${esc(info.evidence)}) — ${T("it builds for Android and iOS together, so the listing is locked to")} <b>${T("Multi platform")}</b>.`
     : "";
+  // One listing per repo: warn while they type instead of letting a 409 land after the whole form is filled.
+  const dup = info && info.duplicate_of;
+  lastDupSlug = (dup && dup.slug) || "";
+  const dupHtml = dup
+    ? `<div>📦 ${T("this repo is already in the store as")} <b>${esc(dup.name || dup.slug)}</b> — `
+      + `${T("edit that listing instead of publishing it a second time.")} `
+      + `<a href="#/app/${encodeURIComponent(dup.slug)}">${T("View listing →")}</a></div>`
+    : "";
   const reqHtml = reqs.length
     ? `<div style="margin-top:${lockHtml ? "8px" : "0"}">⚠ ${T("these would get it auto-rejected:")}</div>`
       + reqs.map(m => `<div style="padding-left:14px">• ${esc(m)}</div>`).join("")
     : "";
-  note.innerHTML = lockHtml + reqHtml;
+  note.innerHTML = dupHtml + lockHtml + reqHtml;
   if (note.innerHTML.trim()) note.classList.remove("hidden");
   else { note.textContent = ""; note.classList.add("hidden"); }
 }
@@ -1083,7 +1092,14 @@ async function viewSubmit() {
         <br><a href="#/app/${encodeURIComponent(r.slug)}" style="display:inline-block;margin-top:8px">${T("View listing →")}</a></div>`;
         toast(T("Submitted ✓")); loadMySubs();
       }
-    } catch (err) { $(`#subResult`).innerHTML = `<p class="dim err" style="margin-top:12px">${esc(String(err.message||err))}</p>`; }
+    } catch (err) {
+      const msg = String((err && err.message) || err);
+      // The server owns the one-listing-per-repo rule; surface its wording with a link to that listing.
+      const dupSlug = lastDupSlug || /'([^']+)' is already in the store/.exec(msg)?.[1] || "";
+      $(`#subResult`).innerHTML = `<div class="ownbox warn" style="margin-top:12px">📦 ${esc(msg)}`
+        + (dupSlug ? ` <a href="#/app/${encodeURIComponent(dupSlug)}">${T("View listing →")}</a>` : "")
+        + `</div>`;
+    }
     finally { btn.disabled = false; }
   });
   fwLocked = false;   // fresh view — framework lock is re-evaluated by repo-check below

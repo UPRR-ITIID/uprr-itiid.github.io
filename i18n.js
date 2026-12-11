@@ -256,6 +256,8 @@
     "Auto-rejected — see what's missing": "Rechazada automáticamente — mira qué falta",
     "auto-rejected": "rechazada automáticamente",
     "these would get it auto-rejected:": "esto haría que se rechazara sola:",
+    "this repo is already in the store as": "este repo ya está en la tienda como",
+    "edit that listing instead of publishing it a second time.": "edita ese listado en vez de publicarlo otra vez.",
 
     // deadline countdown banner + post-deadline read-only state
     "Submissions close in": "Las entregas cierran en",
